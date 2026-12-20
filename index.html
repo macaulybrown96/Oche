@@ -122,6 +122,10 @@ th{font-weight:600}
 .lstat.on{color:var(--grn);font-weight:600}
 .lstat .code{font:700 26px 'Barlow Condensed',sans-serif;color:var(--ink);letter-spacing:2px}
 .chip.flag{border:2px solid #e8a400}
+.chips .lab{align-self:center;font-size:14px;color:var(--mut);margin-right:4px}
+.pick{position:fixed;inset:0;z-index:12;background:rgba(0,0,0,.55);display:grid;place-items:end center;padding:12px}
+.pick .box{width:min(520px,100%);max-height:92vh;overflow:auto}
+.pick .box h2{display:flex;gap:10px;align-items:baseline}
 </style>
 <div id="live" hidden></div>
 <div id="cam" hidden></div>
@@ -521,7 +525,7 @@ function camConfirm(){
   if(c.fix)toast(S.cfg.savePhotos?'Fixed – photo saved for training':'Fixed');
   camClose();render();
   if(c.live&&c.fix)accFix(c.id,ds);
-  if(c.live&&LV){LV.darts=c.darts.map(d=>({...d}));liveSync()}
+  if(c.live&&LV){const nd=c.darts.map(d=>({...d}));if(!LV.darts.length&&LV.lastV)LV.lastV=nd;else LV.darts=nd;liveSync()}
 }
 /* Saved training photo: cropped to the board, max 640 px, capped at MAXSHOTS (oldest removed). */
 const MAXSHOTS=300;
@@ -565,12 +569,12 @@ const liveEl=document.getElementById('live');
 let LV=null;
 const T_PIX=28;
 const liveMax=()=>S.g.mode==='dart'?3-S.g.visit.length:3;
-function liveScores(){return LV.darts.map(d=>d.out?{n:0,m:1,l:'Out'}:d.miss||!LV.Hf?{n:0,m:1,l:'Miss'}:hit(ap(LV.Hf,[d.x,d.y])))}
+function liveScores(arr=LV.darts){return arr.map(d=>d.over?d.over:d.out?{n:0,m:1,l:'Out'}:d.miss||!LV.Hf?{n:0,m:1,l:'Miss'}:hit(ap(LV.Hf,[d.x,d.y])))}
 async function liveOpen(helper){
   if(!navigator.mediaDevices?.getUserMedia||!camAllowed()){toast('Live camera works on the Oche web link: macaulybrown96.github.io/Oche');return}
   liveEl.hidden=false;document.body.style.overflow='hidden';
   liveEl.innerHTML=`<div class="cin"><div class="lhead" id="lhead"></div><div class="lwrap"><video id="lvid" playsinline muted autoplay></video><canvas id="lov"></canvas></div><p class="ins" id="lmsg"></p><div class="cc" id="lctl"></div></div>`;
-  LV={darts:[],state:'start',ref:null,prev:null,still:0,moved:false,helper:!!helper};
+  LV={darts:[],state:'start',ref:null,pframe:null,still:0,moved:false,helper:!!helper};
   liveUI();
   try{
     const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
@@ -604,7 +608,7 @@ function livePrep(){
   const mask=new Uint8Array(pw*ph),lim=(R.do*1.2)**2;let n=0;
   for(let y=0;y<ph;y++)for(let x=0;x<pw;x++){const[bx,by]=ap(Hp,[x+.5,y+.5]);if(bx*bx+by*by<lim){mask[y*pw+x]=1;n++}}
   LV.mask=mask;LV.area=Math.max(1,n/1.44);LV.Hp=Hp;
-  LV.ref=null;LV.prev=null;LV.still=0;LV.moved=false;LV.state='watch';
+  LV.ref=null;LV.pframe=null;LV.still=0;LV.moved=false;LV.state='watch';
   liveUI();
 }
 function grab(){
@@ -651,12 +655,12 @@ function liveTick(){
   if(!LV)return;
   if(LV.video&&(LV.state==='watch'||LV.state==='pull'||LV.state==='review')){
     const g=grab();
-    if(LV.prev){
-      const mv=motion(g,LV.prev);
+    if(LV.pframe){
+      const mv=motion(g,LV.pframe);
       if(mv>Math.max(12,LV.area*.0015)){LV.still=0;if(!LV.moved){LV.moved=true;liveUI()}}
       else if(++LV.still===3)liveStable(g);
     }
-    LV.prev=g;
+    LV.pframe=g;
   }
   LV.timer=setTimeout(liveTick,130);
 }
@@ -670,14 +674,14 @@ function liveStable(g){
   if(k>=0){
     if(LV.helper){LV.darts[k].out=true;linkSend({t:'out',b:ap(LV.Hf,[LV.darts[k].x,LV.darts[k].y])})}else liveOut(k);
     LV.ref=g;liveUI();return}
-  if(LV.state==='pull'){LV.ref=g;LV.darts=[];LV.state='watch';liveUI();return}
+  if(LV.state==='pull'){LV.ref=g;LV.lastV=LV.darts;LV.darts=[];LV.state='watch';liveUI();return}
   if(n<=A*.08&&(LV.helper||!S.g.done)){
     const t=tipOf(pts),pos={x:t[0],y:t[1],blob:pts,set:new Set(pts),pre:LV.ref};
     if(LV.helper){LV.darts.push(pos);linkSend({t:'dart',b:ap(LV.Hf,t),q:LV.lastQ})}else localDart(pos,LV.lastQ);
     LV.ref=g}
   else{ // something big changed: darts pulled out (or the light changed)
     if(!LV.helper){if(PEND)fuseNow();if(LV.darts.length)liveFinish()}
-    LV.ref=g;LV.darts=[];LV.state='watch';
+    LV.ref=g;if(LV.darts.length)LV.lastV=LV.darts;LV.darts=[];LV.state='watch';
   }
   liveUI();
 }
@@ -707,7 +711,7 @@ function liveOut(k){
 /* Score one dart straight away. Remembers the visit so Fix can undo and redo it. */
 function liveDart(pos){
   const g=S.g;
-  if(!LV.darts.length){LV.v0=S.undo.length;LV.max0=liveMax();LV.pi=g.cur;LV.leg=g.leg;LV.id=Date.now()}
+  if(!LV.darts.length){LV.v0=S.undo.length;LV.max0=liveMax();LV.pi=g.cur;LV.leg=g.leg;LV.id=Date.now();LV.lastV=null;LV.pick=null}
   LV.darts.push(pos);
   if(!pos.miss)LV.frame=grabFull();
   const d=pos.miss?{n:0,m:1,l:'Miss'}:hit(ap(LV.Hf,[pos.x,pos.y]));
@@ -715,10 +719,10 @@ function liveDart(pos){
   dart(d.n,d.m);
   liveMark();render();liveSync();
 }
-function liveMark(){
+function liveMark(arr=LV.darts){
   const img=LV.frame||grabFull();
-  lastCam={n:S.undo.length-LV.v0,after:JSON.stringify(S.g),ds:liveScores(),
-    snap:{img,w:LV.vw,h:LV.vh,cal:S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]),darts:LV.darts.map(d=>d.miss||d.out?{miss:true}:{x:d.x,y:d.y}),max:LV.max0,id:LV.id,live:true}};
+  lastCam={n:S.undo.length-LV.v0,after:JSON.stringify(S.g),ds:liveScores(arr),
+    snap:{img,w:LV.vw,h:LV.vh,cal:S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]),darts:arr.map(d=>d.miss||d.out?{miss:true}:{x:d.x,y:d.y}),max:LV.max0,id:LV.id,live:true}};
 }
 const liveEnded=()=>!LV.darts.length||S.g.done||S.g.cur!==LV.pi||S.g.leg!==LV.leg;
 function liveSync(){if(!LV)return;if(LV.state==='watch'||LV.state==='pull')LV.state=LV.darts.length&&liveEnded()?'pull':'watch';liveUI()}
@@ -752,31 +756,64 @@ function liveUI(){
     watch:!LV.ref?'Hold still… getting a clear look at the board.':LV.moved?'Movement… waiting for it to settle.':`Watching. Throw dart ${LV.darts.length+1}.`,
     pull:'Visit scored. Pull your darts out – Oche resets when the board is clear.'};
   m.textContent=S.g.done?'Game shot! Close the camera to see the match stats.':(msgs[LV.state]||'');
-  const showD=LV.darts.length?LV.darts:[],fixable=camValid();
-  const chips=showD.length?`<div class="chips">${sc.map((d,i)=>`<button class="chip${LV.darts[i]&&LV.darts[i].flag?' flag':''}" data-l="fix" aria-label="Fix ${d.l}">${d.l}</button>`).join('')}<span class="chip ctot">= ${tot}</span></div>`:'';
+  const fixable=camValid(),w=LV.darts.length?'cur':(fixable&&LV.lastV&&LV.lastV.length?'prev':null);
+  const arr=w==='cur'?LV.darts:w==='prev'?LV.lastV:[],ss=liveScores(arr),st=ss.reduce((a,d)=>a+dval(d),0);
+  const chips=arr.length?`<div class="chips">${w==='prev'?'<span class="lab">Last visit</span>':''}${ss.map((d,i)=>`<button class="chip${arr[i].flag?' flag':''}" data-l="pick" data-w="${w}" data-v="${i}" aria-label="Change ${d.l}">${d.l}</button>`).join('')}<span class="chip ctot">= ${st}</span></div>${fixable?'<p class="lstat">Tap a dart to change it.</p>':''}`:'';
+  const showD=arr;
   const busy=LV.state==='start'||LV.state==='error';
   const lk=LK&&LK.role==='host'?(LK.status==='linked'?`<p class="lstat on">Second phone linked</p>`:LK.status==='wait'?`<p class="lstat">On the second phone: open Oche → <b>Use as second camera</b> → enter <b class="code">${LK.code}</b></p>`:LK.status==='error'?`<p class="lstat">Couldn’t link: ${esc(LK.err||'check both phones are online')}</p>`:`<p class="lstat">Connecting…</p>`):'';
   const ac=accStats(linked()?'two':'one');
   c.innerHTML=chips+lk+(ac.n?`<p class="lstat">Camera so far (${linked()?'two phones':'one phone'}): ${ac.right}/${ac.n} right${ac.missed?` · ${ac.missed} missed`:''}</p>`:'')+
     (LV.state==='needcal'?`<button class="ok" data-l="cal">Line up board</button>`:'')+
-    (fixable&&showD.length?`<button data-l="fix" class="fixb">Wrong? Tap to fix</button>`:'')+
+    (fixable&&showD.length?`<button data-l="fix">Fix ${w==='prev'?'last visit':'visit'} on photo</button>`:'')+
     (LV.state==='watch'&&LV.ref&&!S.g.done?`<button data-l="miss">Missed the board</button>`:'')+
     (LV.state==='pull'?`<button data-l="clear">Board’s clear</button>`:'')+
     (!busy&&LV.state!=='needcal'?`<button data-l="cal">Re-line up board</button>`:'')+
     (!LK&&LV.state!=='needcal'&&!busy?`<button data-l="link">Link a second phone</button>`:'')+
     (LK?`<button data-l="unlink">Unlink phone</button>`:'')+
     `<button data-l="close">Close camera</button>`;
+  c.insertAdjacentHTML('beforeend',livePickHTML());
   liveDraw();
+}
+/* Quick fix: tap a dart, tap its real score. The visit is rescored straight away. */
+function livePickHTML(){
+  const p=LV.pick;if(!p)return'';
+  const arr=p.w==='prev'?LV.lastV:LV.darts;if(!arr||!arr[p.i])return'';
+  const cur=liveScores(arr)[p.i].l;
+  return `<div class="pick"><div class="box"><h2>Change dart ${p.i+1} <span class="note">now ${cur}</span></h2>
+   <div class="mods">${[[1,'Single'],[2,'Double'],[3,'Treble']].map(([m,l])=>`<button data-l="pm" data-v="${m}" class="${p.mod===m?'sel':''}">${l}</button>`).join('')}</div>
+   <div class="nums">${Array.from({length:20},(_,i)=>`<button data-l="pn" data-v="${i+1}">${i+1}</button>`).join('')}</div>
+   <div class="mods"><button data-l="pn" data-v="25">25</button><button data-l="pn" data-v="50">Bull</button><button data-l="pn" data-v="0">Miss</button></div>
+   <button class="alt" data-l="fix">Move it on the photo instead</button><button class="alt" data-l="pcancel">Cancel</button></div></div>`;
+}
+function liveSet(w,i,n,m){
+  const arr=w==='prev'?LV.lastV:LV.darts;if(!arr||!arr[i])return;
+  if(!camValid()){toast('That visit can’t be changed any more – use Undo');return}
+  if(n===0||n===25)m=1;if(n===50)m=2;
+  const l=n===0?'Miss':n===50?'Bull':n===25?'25':(m===3?'T':m===2?'D':'')+n;
+  arr[i]={...arr[i],over:{n,m,l},flag:false};
+  const L=lastCam;lastCam=null;
+  for(let k=0;k<L.n;k++)undo();
+  S.toast='';
+  const ds=liveScores(arr);
+  applyCam(ds,{...L.snap,live:true});
+  liveMark(arr);accFix(LV.id,ds);render();
+  toast(`Dart ${i+1} changed to ${l}`);
+  liveSync();
 }
 liveEl.addEventListener('click',e=>{
   const b=e.target.closest('[data-l]');if(!b||!LV)return;const a=b.dataset.l;
+  if(a==='pick'){LV.pick={w:b.dataset.w,i:+b.dataset.v,mod:1};liveUI();return}
+  if(a==='pm'){LV.pick.mod=LV.pick.mod===+b.dataset.v?1:+b.dataset.v;liveUI();return}
+  if(a==='pn'){const p=LV.pick;LV.pick=null;liveSet(p.w,p.i,+b.dataset.v,p.mod);liveUI();return}
+  if(a==='pcancel'){LV.pick=null;liveUI();return}
   if(a==='close'){liveClose();return}
   if(a==='link'){linkHost();return}
   if(a==='unlink'){linkStop();liveUI();return}
   if(a==='cal'){if(!LV.video)return;const img=grabFull();cam={img,w:LV.vw,h:LV.vh,cal:S.cal?S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]):[],darts:[],max:3,id:Date.now(),step:'cal',calOnly:true,live:true};camOpen();return}
-  if(a==='fix'){if(camValid())camFix();return}
+  if(a==='fix'){LV.pick=null;if(camValid())camFix();return}
   if(a==='miss'){if(!S.g.done)liveDart({miss:true});return}
-  if(a==='clear'){LV.ref=null;LV.darts=[];LV.state='watch'}
+  if(a==='clear'){LV.ref=null;if(LV.darts.length)LV.lastV=LV.darts;LV.darts=[];LV.state='watch'}
   liveUI();
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&LV)liveClose()});
