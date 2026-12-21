@@ -1425,12 +1425,12 @@ function grab(){
 function grabFull(){const c=document.createElement('canvas');c.width=LV.vw;c.height=LV.vh;c.getContext('2d').drawImage(LV.video,0,0);return c}
 function meanShift(a,b){const m=LV.mask;let s=0,n=0;for(let i=0;i<a.length;i+=7)if(m[i]){s+=a[i]-b[i];n++}return n?s/n:0}
 const thr=()=>Math.max(T_PIX,Math.min(60,Math.round((LV.nz||0)*2.5)));
-function motion(a,b){const m=LV.mask,sh=meanShift(a,b),T=thr();let c=0;for(let i=0;i<a.length;i++)if(m[i]&&Math.abs(a[i]-b[i]-sh)>T)c++;return c}
+function motion(a,b){const m=LV.mask,sh=meanShift(a,b),T=thr(),sl=LV.slack;let c=0;for(let i=0;i<a.length;i++)if(m[i]&&Math.abs(a[i]-b[i]-sh)>T+(sl?sl[i]:0))c++;return c}
 /* camera noise: how much a still picture flickers (98th percentile of frame-to-frame change) */
 function noiseEst(a,b){const m=LV.mask,sh=meanShift(a,b),h=new Uint32Array(256);let n=0;for(let i=0;i<a.length;i+=5)if(m[i]){h[Math.min(255,Math.abs(a[i]-b[i]-sh)|0)]++;n++}let k=0,c=0;for(;k<256;k++){c+=h[k];if(c>=n*.98)break}LV.nz=LV.nz==null?k:LV.nz*.85+k*.15}
 function changed(g,ref){
   const{pw,ph,mask}=LV,sh=meanShift(g,ref),b=new Uint8Array(pw*ph),T=thr();
-  for(let i=0;i<b.length;i++)if(mask[i]&&Math.abs(g[i]-ref[i]-sh)>T)b[i]=1;let big=0;
+  const sl=LV.slack;for(let i=0;i<b.length;i++)if(mask[i]&&Math.abs(g[i]-ref[i]-sh)>T+(sl?sl[i]:0))b[i]=1;let big=0;
   const seen=new Uint8Array(pw*ph),pts=[],st=[];
   for(let i=0;i<b.length;i++){
     if(!b[i]||seen[i])continue;
@@ -1460,11 +1460,49 @@ function tipOf(pts){
   if(!onB(tip)&&onB(other)&&Math.min(a.w,b.w)>Math.max(a.w,b.w)*.75)tip=other;
   return tip;
 }
+/* ---------- camera wobble ----------
+   A phone on a stand sways a few pixels when a dart hits or someone walks past. Each picture is lined up with the
+   reference picture first (sub-pixel shift), so wobble doesn't count as movement and the dart stands out on its own. */
+function regShift(a,b,p0){
+  const{pw,ph,mask}=LV;let tx=p0?p0[0]:0,ty=p0?p0[1]:0;
+  const at=(x,y)=>{const x0=Math.floor(x),y0=Math.floor(y);if(x0<0||y0<0||x0>=pw-1||y0>=ph-1)return -1;const fx=x-x0,fy=y-y0,i=y0*pw+x0;return(a[i]*(1-fx)+a[i+1]*fx)*(1-fy)+(a[i+pw]*(1-fx)+a[i+pw+1]*fx)*fy};
+  /* rough: whole-pixel search near the last shift and across ±8 px, on a sparse sample */
+  const sp=[];for(let i=pw*2+2;i<mask.length-pw*2-2;i+=5)if(mask[i])sp.push(i);if(sp.length<200)return null;
+  const cost=(dx,dy)=>{let s=0,m=0,n=0;const v=[];for(const i of sp){const x=i%pw+dx,y=(i/pw|0)+dy;if(x<0||y<0||x>=pw||y>=ph)continue;const d=a[y*pw+x]-b[i];v.push(d);m+=d;n++}if(n<sp.length*.7)return 1e9;m/=n;for(const d of v)s+=Math.min(40,Math.abs(d-m));return s/n};
+  let best=cost(Math.round(tx),Math.round(ty)),bx=Math.round(tx),by=Math.round(ty);
+  if(best>thr()*.6){for(let dy=-8;dy<=8;dy+=2)for(let dx=-8;dx<=8;dx+=2){const c=cost(dx,dy);if(c<best){best=c;bx=dx;by=dy}}}
+  {const cx=bx,cy=by;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const c=cost(cx+dx,cy+dy);if(c<best){best=c;bx=cx+dx;by=cy+dy}}}
+  if(Math.hypot(bx-tx,by-ty)>1.5){tx=bx;ty=by}
+  /* fine: Lucas–Kanade on the reference's gradients, ignoring pixels that really changed (darts, hands) */
+  const T=thr();
+  for(let it=0;it<6;it++){let m=0,n=0;const R=[];
+    for(let i=pw+1;i<mask.length-pw-1;i+=3){if(!mask[i])continue;const v=at(i%pw+tx,(i/pw|0)+ty);if(v<0)continue;const d=v-b[i];R.push(i,d);m+=d;n++}
+    if(n<300)return null;m/=n;let gxx=0,gxy=0,gyy=0,bx2=0,by2=0;
+    for(let k=0;k<R.length;k+=2){const i=R[k],r=R[k+1]-m;if(Math.abs(r)>T*1.5)continue;const gx=(b[i+1]-b[i-1])/2,gy=(b[i+pw]-b[i-pw])/2;gxx+=gx*gx;gxy+=gx*gy;gyy+=gy*gy;bx2+=gx*r;by2+=gy*r}
+    const dt=gxx*gyy-gxy*gxy;if(dt<1e-6)return null;const ux=-(gyy*bx2-gxy*by2)/dt,uy=-(gxx*by2-gxy*bx2)/dt;
+    tx+=Math.max(-1.5,Math.min(1.5,ux));ty+=Math.max(-1.5,Math.min(1.5,uy));if(Math.hypot(ux,uy)<.02)break}
+  return Math.hypot(tx,ty)<=10?[tx,ty]:null;
+}
+/* a picture shifted by part of a pixel is a little softer at sharp edges (wires, numbers): allow for that there */
+function slackFor(ref){
+  if(LV._slR===ref)return LV._sl;const{pw,ph}=LV,o=new Uint8Array(ref.length);
+  for(let y=1;y<ph-1;y++)for(let x=1;x<pw-1;x++){const i=y*pw+x,g=Math.max(Math.abs(ref[i+1]-ref[i-1]),Math.abs(ref[i+pw]-ref[i-pw]),Math.abs(ref[i+pw+1]-ref[i-pw-1]),Math.abs(ref[i+pw-1]-ref[i-pw+1]))/2;o[i]=Math.min(60,g*.55)}
+  LV._slR=ref;LV._sl=o;return o;
+}
+function shiftImg(a,t,ref){
+  const{pw,ph}=LV,o=new Uint8Array(a.length),ix=Math.floor(t[0]),iy=Math.floor(t[1]),fx=t[0]-ix,fy=t[1]-iy,w00=(1-fx)*(1-fy),w10=fx*(1-fy),w01=(1-fx)*fy,w11=fx*fy;
+  for(let y=0;y<ph;y++){const sy=y+iy;for(let x=0;x<pw;x++){const sx=x+ix,k=y*pw+x;
+    if(sx<0||sy<0||sx>pw-2||sy>ph-2){o[k]=ref?ref[k]:a[k];continue} /* off the edge of the picture: nothing new to see */
+    const i=sy*pw+sx;o[k]=a[i]*w00+a[i+1]*w10+a[i+pw]*w01+a[i+pw+1]*w11}}
+  return o;
+}
 function liveTick(){
   if(!LV)return;
   if(LV.video&&LV.state==='calib'&&LV.calPts&&LV.calPts.length&&(LV.tick=(LV.tick||0)+1)%2===0){calibFollow();if(LV.tick%8===0)calibWire()}
   if(LV.video&&(LV.state==='watch'||LV.state==='pull'||LV.state==='review')){
-    const g=grab();
+    const raw=grab();let g=raw;LV.raw=raw;
+    /* line this picture up with the reference so wobble doesn't look like movement */
+    LV.slack=null;if(LV.ref){const t=regShift(raw,LV.ref,LV.off);if(t){if(Math.hypot(t[0],t[1])>.15){g=shiftImg(raw,t,LV.ref);LV.slack=slackFor(LV.ref)}const o=LV.off||[0,0];LV.off=t;if(Math.hypot(t[0]-o[0],t[1]-o[1])>.3)liveDraw()}else LV.off=null}else LV.off=null;
     if(LV.pframe){
       const mv=motion(g,LV.pframe);
       if(mv>Math.max(12,LV.area*.0015)){LV.still=0;if(!LV.cand&&!LV.mcand&&(LV.mvTick=(LV.mvTick||0)+1)%2===0)wireDisp();if(!LV.burst)LV.burst={t0:Date.now(),max:mv};else LV.burst.max=Math.max(LV.burst.max,mv);if(!LV.moved){LV.moved=true;liveUI()}}
@@ -1474,7 +1512,7 @@ function liveTick(){
         if(LV.still===3){if(LV.burst){LV.lastBurst={dur:Date.now()-LV.burst.t0-390,max:LV.burst.max};LV.burst=null}liveStable(g)}
         else if(LV.still===7&&LV.mcand)liveMissConfirm(g);
         else if(LV.still===7&&LV.cand)liveConfirm(g);
-        else if((LV.still===5||(LV.still>8&&LV.still%8===0))&&!LV.cand&&!LV.mcand){if((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack())){LV.ref=grab();g.set(LV.ref);liveUI()}else if((LV.dispT||LV.dispSeed)&&LV.still>=13){LV.dispT=LV.dispSeed=null;liveDraw()}}
+        else if((LV.still===5||(LV.still>8&&LV.still%8===0))&&!LV.cand&&!LV.mcand){if((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack())){LV.ref=grab();g=LV.ref.slice();LV.off=null;liveUI()}else if((LV.dispT||LV.dispSeed)&&LV.still>=13){LV.dispT=LV.dispSeed=null;liveDraw()}}
       }
     }
     LV.pframe=g;
@@ -1498,7 +1536,7 @@ function liveStable(g){
     liveUI();return}
   LV.lastBurst=null;
   /* the phone moved? re-find the board before reading anything */
-  if(n>A*.01&&((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack(true)))){LV.ref=g;LV.dispT=null;liveUI();return}
+  if(n>A*.01&&((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack(true)))){LV.ref=LV.raw||g;LV.off=null;LV.dispT=null;liveUI();return}
   const k=fellOut(g,pts);
   if(k>=0){
     if(LV.helper){LV.darts[k].out=true;linkSend({t:'out',b:ap(LV.Hf,[LV.darts[k].x,LV.darts[k].y])})}else liveOut(k);
@@ -1532,7 +1570,7 @@ function liveConfirm(g,early){
 /* a dart in the surround or wall: count a miss if it's still there half a second later */
 function changedIn(g,ref,m){
   const{pw,ph}=LV,sh=meanShift(g,ref),T=thr(),N=pw*ph,b=new Uint8Array(N);
-  for(let i=0;i<N;i++)if(m[i]&&Math.abs(g[i]-ref[i]-sh)>T)b[i]=1;
+  const sl=LV.slack;for(let i=0;i<N;i++)if(m[i]&&Math.abs(g[i]-ref[i]-sh)>T+(sl?sl[i]:0))b[i]=1;
   const seen=new Uint8Array(N),pts=[],st=[];let big=0;
   for(let i=0;i<N;i++){if(!b[i]||seen[i])continue;const c=[];st.push(i);seen[i]=1;
     while(st.length){const j=st.pop();c.push(j);const x=j%pw;for(const k of[j-1,j+1,j-pw,j+pw]){if(k<0||k>=N||(k===j-1&&x===0)||(k===j+1&&x===pw-1))continue;if(b[k]&&!seen[k]){seen[k]=1;st.push(k)}}}
@@ -1597,7 +1635,7 @@ function liveDraw(){
   const dpr=devicePixelRatio||1,cw=v.clientWidth,ch=v.clientHeight,sc0=Math.min(cw/LV.vw,ch/LV.vh),W=LV.vw*sc0,H=LV.vh*sc0;
   o.style.left=(v.offsetLeft+(cw-W)/2)+'px';o.style.top=(v.offsetTop+(ch-H)/2)+'px';
   o.style.width=W+'px';o.style.height=H+'px';o.width=Math.round(W*dpr);o.height=Math.round(H*dpr);
-  const x=o.getContext('2d'),k=o.width/LV.vw;x.setTransform(k,0,0,k,0,0);const u=dpr/k;
+  const x=o.getContext('2d'),k=o.width/LV.vw,so=LV.state!=='calib'&&!LV.dispT&&LV.off&&LV.pw?[LV.off[0]*LV.vw/LV.pw,LV.off[1]*LV.vh/LV.ph]:[0,0];x.setTransform(k,0,0,k,so[0]*k,so[1]*k);const u=dpr/k;
   o.classList.toggle('cal',LV.state==='calib');
   if(LV.state==='calib'){
     const P=LV.calPts,Hi=P.length===4?solveH(CALB,P):null;
