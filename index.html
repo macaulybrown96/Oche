@@ -907,6 +907,7 @@ function vSettings(){
   ${sec('Words',seg('words',c.words,[['uk','UK (treble, visit, bull-up)'],['us','US (triple, round, cork)']]))}
   ${sec('Checkout help',seg('hints',c.hints,[[true,'Show checkout routes'],[false,'League mode (hide)']])+`<div class="row2"><span>Favourite double</span><select data-fav aria-label="Favourite double"><option value="">No preference</option>${FO.map(d=>`<option ${c.fav===d?'selected':''}>${d}</option>`).join('')}</select></div>
     <h3 style="margin-top:10px">Ask darts at double (checkout %)</h3>${seg('askDbl',c.askDbl,[[true,'On'],[false,'Off']])}`)}
+  ${sec('Missed darts',`<p class="note" style="margin:0 0 8px">The live camera counts a miss when a dart lands in the surround or wall. It can also guess bounce-outs from a quick movement with nothing left in the board – this can be fooled by hands or shadows, so it’s off unless you turn it on.</p>`+seg('bounce',!!c.bounce,[[false,'Bounce-outs: off'],[true,'Bounce-outs: on']]))}
   ${sec('Board',seg('board',c.board,[['steel','Steel tip'],['soft','Soft tip']])+`<p class="note">${c.board==='soft'?'Soft tip: a dart that registered still counts if it falls out.':'Steel tip: a dart that falls out before it’s pulled scores 0, as in the official rules.'}</p>`)}
   ${sec('Camera',`<p class="note" style="margin:0 0 8px">The live camera uses a lot of battery and can make phones warm – keep it plugged in for long sessions.</p>`+seg('savePhotos',c.savePhotos,[[false,'Don’t save photos'],[true,'Save photos to improve scoring']])+
     `<p class="note" style="margin:8px 0">When saving, Oche keeps every photo you fix and about 1 in 5 others, cropped to the board (about 50 KB each, up to ${MAXSHOTS}). Kept on this device only. ${camN} saved now.</p>
@@ -1297,6 +1298,7 @@ function livePrep(keep){
   const mask=new Uint8Array(pw*ph),lim=(R.do*1.2)**2;let n=0;
   for(let y=0;y<ph;y++)for(let x=0;x<pw;x++){const[bx,by]=ap(Hp,[x+.5,y+.5]);if(bx*bx+by*by<lim){mask[y*pw+x]=1;n++}}
   LV.mask=mask;LV.area=Math.max(1,n/1.44);LV.Hp=Hp;
+  {const om=new Uint8Array(pw*ph),lo=(R.do*1.08)**2,hi=(R.do*1.75)**2;for(let y=1;y<ph-1;y++)for(let x=1;x<pw-1;x++){const[bx,by]=ap(Hp,[x+.5,y+.5]),q=bx*bx+by*by;if(q>lo&&q<hi)om[y*pw+x]=1}LV.omask=om}
   if(keep)return;
   LV.ref=null;LV.pframe=null;LV.still=0;LV.moved=false;LV.state='watch';LV.cand=null;
   trkInit();
@@ -1418,7 +1420,8 @@ function tipOf(pts){
   if(L<6)return toV(0,0);
   const onB=p=>{const[x,y]=ap(LV.Hf,p);return Math.hypot(x,y)<=R.do};
   let tip=a.w<=b.w?A:B,other=tip===A?B:A;
-  if(!onB(tip)&&onB(other))tip=other;
+  /* only swap ends when it's unclear which end is thinner */
+  if(!onB(tip)&&onB(other)&&Math.min(a.w,b.w)>Math.max(a.w,b.w)*.75)tip=other;
   return tip;
 }
 function liveTick(){
@@ -1428,11 +1431,12 @@ function liveTick(){
     const g=grab();
     if(LV.pframe){
       const mv=motion(g,LV.pframe);
-      if(mv>Math.max(12,LV.area*.0015)){LV.still=0;if(!LV.moved){LV.moved=true;liveUI()}}
+      if(mv>Math.max(12,LV.area*.0015)){LV.still=0;if(!LV.burst)LV.burst={t0:Date.now(),max:mv};else LV.burst.max=Math.max(LV.burst.max,mv);if(!LV.moved){LV.moved=true;liveUI()}}
       else{
         LV.still++;
         if(LV.still>=2&&LV.still%4===0)noiseEst(g,LV.pframe);
-        if(LV.still===3)liveStable(g);
+        if(LV.still===3){if(LV.burst){LV.lastBurst={dur:Date.now()-LV.burst.t0-390,max:LV.burst.max};LV.burst=null}liveStable(g)}
+        else if(LV.still===7&&LV.mcand)liveMissConfirm(g);
         else if(LV.still===7&&LV.cand)liveConfirm(g);
         else if(LV.still>8&&LV.still%12===0&&LV.tk&&!LV.cand){if(trkCheck()){LV.ref=grab();g.set(LV.ref);liveUI()}}
       }
@@ -1448,7 +1452,15 @@ function liveStable(g){
   LV.moved=false;
   if(LV.cand)liveConfirm(g,true);
   let pts=changed(g,LV.ref),n=pts.length;const A=LV.area;
-  if(n<A*.0012){liveUI();return}
+  if(n<A*.0012){
+    if(!LV.helper&&LV.state==='watch'&&!S.g.done&&LV.omask){
+      const op=changedIn(g,LV.ref,LV.omask);
+      if(op.length>=A*.0015&&op.length<=A*.10&&op.big>=op.length*.45){LV.mcand={set:new Set(op),n:op.length,ref:LV.ref};liveUI();return}
+      const b=LV.lastBurst;LV.lastBurst=null;
+      if(S.cfg.bounce&&b&&b.dur>=60&&b.dur<=900&&b.max<A*.04&&LV.darts.length<liveMax()){liveDart({miss:true,auto:true,flag:true});toast('Bounce-out? Counted as a miss – tap it to change');return}
+    }
+    liveUI();return}
+  LV.lastBurst=null;
   /* the phone moved? re-find the board before reading anything */
   if(LV.tk&&n>A*.01&&trkCheck()){LV.ref=g;liveUI();return}
   const k=fellOut(g,pts);
@@ -1459,6 +1471,7 @@ function liveStable(g){
   if(n<=A*.08&&(LV.helper||!S.g.done)){
     /* does it look like a dart? one main shape, on the board, a bit elongated unless tiny */
     const t=tipOf(pts),[bx,by]=ap(LV.Hf,t),q=LV.lastQ;
+    if(Math.hypot(bx,by)>R.do+4&&pts.big>=n*.45&&LV.state==='watch'&&!LV.helper&&!S.g.done){LV.mcand={set:new Set(pts),n,ref:LV.ref,board:true};liveUI();return}
     if(pts.big<n*.45||Math.hypot(bx,by)>R.do+4||(q<.18&&n>A*.004)){LV.rej=(LV.rej||0)+1;
       dbgSave('rejected',pts.big<n*.45?'scattered':Math.hypot(bx,by)>R.do+4?'off board':'not dart-shaped',{pts,t,q,refImg:LV.refImg},grabFull());
       LV.ref=g;liveUI();return}
@@ -1479,6 +1492,22 @@ function liveConfirm(g,early){
   if(early){const nr=c.ref.slice(),pw=LV.pw;for(const j of c.pts)for(const k of[j,j-1,j+1,j-pw,j+pw])if(k>=0&&k<nr.length)nr[k]=g[k];LV.ref=nr}
   else LV.ref=g;
   liveUI();
+}
+/* a dart in the surround or wall: count a miss if it's still there half a second later */
+function changedIn(g,ref,m){
+  const{pw,ph}=LV,sh=meanShift(g,ref),T=thr(),N=pw*ph,b=new Uint8Array(N);
+  for(let i=0;i<N;i++)if(m[i]&&Math.abs(g[i]-ref[i]-sh)>T)b[i]=1;
+  const seen=new Uint8Array(N),pts=[],st=[];let big=0;
+  for(let i=0;i<N;i++){if(!b[i]||seen[i])continue;const c=[];st.push(i);seen[i]=1;
+    while(st.length){const j=st.pop();c.push(j);const x=j%pw;for(const k of[j-1,j+1,j-pw,j+pw]){if(k<0||k>=N||(k===j-1&&x===0)||(k===j+1&&x===pw-1))continue;if(b[k]&&!seen[k]){seen[k]=1;st.push(k)}}}
+    if(c.length>=6){for(const j of c)pts.push(j);big=Math.max(big,c.length)}}
+  pts.big=big;return pts;
+}
+function liveMissConfirm(g){
+  const c=LV.mcand;LV.mcand=null;if(!c||S.g.done)return;
+  const op=c.board?changed(g,c.ref):changedIn(g,c.ref,LV.omask);let ov=0;for(const j of op)if(c.set.has(j))ov++;
+  if(ov<c.n*.6){LV.ref=g;liveUI();return}
+  LV.ref=g;liveDart({miss:true,auto:true});toast('Missed the board – counted as a miss');
 }
 /* A dart fell out if the change sits on one scored dart and that spot now looks like it did before the dart landed. */
 function fellOut(g,pts){
@@ -1643,7 +1672,7 @@ function solveHN(src,dst){const M=new Float64Array(64),v=new Float64Array(8);
   return[...A.map((r,i)=>r[8]/r[i]),1];
 }
 function autoFind(){
-  if(!LV||!LV.video)return null;
+  if(!LV||!LV.video)return (LV.afDbg='fail1',null);
   tgrab();const W=TW,Hh=LV.th,d=LV.tcx.getImageData(0,0,W,Hh).data,cls=new Uint8Array(W*Hh);
   /* rings = strongly coloured pixels of any colour; the board's two ring colours are found from the picture
      (red/green, red/black, blue/red ...). Black/white/cream singles are low-saturation and ignored. */
@@ -1660,37 +1689,51 @@ function autoFind(){
   /* only one ring colour (e.g. red rings with black/white everywhere else): the other class is "dark" ring parts */
   for(let i=0;i<cls.length;i++){const hh=hue[i];if(hh<0)continue;const d1=hd(hh,H1),d2=two?hd(hh,H2):999;if(d1<=d2&&d1<35)cls[i]=1;else if(d2<35)cls[i]=2}
   let xs=[],ys=[];for(let i=0;i<cls.length;i+=2)if(cls[i]){xs.push(i%W);ys.push(i/W|0)}
-  if(xs.length<200)return null;
+  if(xs.length<200)return (LV.afDbg='fail2',null);
   const med=a=>{const s=a.slice().sort((p,q)=>p-q);return s[s.length>>1]};
   let cx=med(xs),cy=med(ys);
-  /* outer edge: farthest ring pixel along rays from the centre */
+  /* find the centre: the spot where most rays cross a treble ring and a double ring at the right size ratio
+     (coarse grid over the picture, then a finer local search) */
+  const pairScore=(sx0,sy0,nr)=>{let n=0;for(let k=0;k<nr;k++){const t=k/nr*2*Math.PI,ux=Math.cos(t),uy=Math.sin(t);const runs=[];let s=-1;
+      for(let r=3;r<Math.min(W,Hh)*.75;r+=1){const x=Math.round(sx0+ux*r),y=Math.round(sy0+uy*r);if(x<0||y<0||x>=W||y>=Hh)break;if(cls[y*W+x]){if(s<0)s=r}else if(s>=0){runs.push([s,r]);s=-1}}
+      const thin=runs.filter(([a,b])=>b-a>=1.4&&b-a<=Math.max(4,.16*b));if(thin.some(A=>thin.some(B=>B[1]<A[0]&&B[1]/A[1]>.56&&B[1]/A[1]<.70)))n++}return n};
+  {let bestN=-1;const cand=[[cx,cy]];for(let gy=1;gy<10;gy++)for(let gx=1;gx<10;gx++)cand.push([W*(.15+.7*gx/10),Hh*(.15+.7*gy/10)]);
+   for(const[sx0,sy0]of cand){const n=pairScore(sx0,sy0,24);if(n>bestN){bestN=n;cx=sx0;cy=sy0}}
+   for(const st of[8,3,1]){const bx=cx,by=cy;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){if(!dx&&!dy)continue;const n=pairScore(bx+dx*st,by+dy*st,24);if(n>bestN){bestN=n;cx=bx+dx*st;cy=by+dy*st}}}}
+  /* outer edge of the double ring along rays from the centre. A board has two thin coloured rings,
+     treble (outer edge 107) and double (170): ratio 0.63. Surrounds, logos and walls don't, so they're ignored. */
   const fitE=(cx,cy)=>{const P=[];const maxR=Math.min(W,Hh)*.75;
-    for(let k=0;k<180;k++){const t=k/180*2*Math.PI,ux=Math.cos(t),uy=Math.sin(t);let far=-1,run=0;
-      for(let r=4;r<maxR;r+=.75){const x=Math.round(cx+ux*r),y=Math.round(cy+uy*r);if(x<0||y<0||x>=W||y>=Hh)break;if(cls[y*W+x]){run++;if(run>=2)far=r}else run=0}
-      if(far>0)P.push([cx+ux*far,cy+uy*far])}
+    for(let k=0;k<180;k++){const t=k/180*2*Math.PI,ux=Math.cos(t),uy=Math.sin(t);const runs=[];let s=-1,edge=false;
+      for(let r=3;r<maxR;r+=.75){const x=Math.round(cx+ux*r),y=Math.round(cy+uy*r);if(x<0||y<0||x>=W||y>=Hh){edge=true;break}
+        if(cls[y*W+x]){if(s<0)s=r}else if(s>=0){runs.push([s,r]);s=-1}}
+      if(s>=0)runs.push([s,maxR,1]);
+      const thin=runs.filter(([a,b,e])=>!e&&b-a>=1.4&&b-a<=Math.max(4,.16*b));
+      let best=null;
+      for(const A of thin){for(const B of thin){if(B===A||B[1]>=A[0])continue;const q=B[1]/A[1];if(q>.56&&q<.70){if(!best||A[1]<best[1])best=A}}}
+      if(best)P.push([cx+ux*best[1],cy+uy*best[1]])}
     return P};
   let ell=null;
   for(let it=0;it<3;it++){
-    let P=fitE(cx,cy);if(P.length<40)return null;
+    let P=fitE(cx,cy);if(P.length<40)return (LV.afDbg='fail3',null);
     for(let pass=0;pass<3;pass++){
       /* conic a x²+b xy+c y²+d x+e y=1 around (cx,cy) */
       const M=new Float64Array(25),v=new Float64Array(5);
       for(const[x0,y0]of P){const x=x0-cx,y=y0-cy,r=[x*x,x*y,y*y,x,y];for(let a=0;a<5;a++){v[a]+=r[a];for(let c=0;c<5;c++)M[a*5+c]+=r[a]*r[c]}}
       const A=[...Array(5)].map((_,i)=>[...M.slice(i*5,i*5+5),v[i]]);let bad=false;
       for(let c=0;c<5;c++){let p=c;for(let r=c+1;r<5;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];if(Math.abs(A[c][c])<1e-15){bad=true;break}for(let r=0;r<5;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<6;k++)A[r][k]-=f*A[c][k]}}
-      if(bad)return null;const[a,b,c,dd,e]=A.map((r,i)=>r[5]/r[i]);
-      const det=4*a*c-b*b;if(det<=0)return null;
+      if(bad)return (LV.afDbg='fail4',null);const[a,b,c,dd,e]=A.map((r,i)=>r[5]/r[i]);
+      const det=4*a*c-b*b;if(det<=0)return (LV.afDbg='fail5',null);
       const x0=(b*e-2*c*dd)/det,y0=(b*dd-2*a*e)/det,F=a*x0*x0+b*x0*y0+c*y0*y0+dd*x0+e*y0-1;
-      const tr=a+c,df=Math.sqrt(((a-c)/2)**2+(b/2)**2),l1=tr/2+df,l2=tr/2-df;if(l1<=0||l2<=0||F>=0)return null;
+      const tr=a+c,df=Math.sqrt(((a-c)/2)**2+(b/2)**2),l1=tr/2+df,l2=tr/2-df;if(l1<=0||l2<=0||F>=0)return (LV.afDbg='fail6',null);
       const ang=.5*Math.atan2(b,a-c),v1=[Math.cos(ang),Math.sin(ang)],v2=[-Math.sin(ang),Math.cos(ang)];
       const q1=a*v1[0]**2+b*v1[0]*v1[1]+c*v1[1]**2,q2=a*v2[0]**2+b*v2[0]*v2[1]+c*v2[1]**2;
       ell={c:[cx+x0,cy+y0],v1,v2,a1:Math.sqrt(-F/q1),a2:Math.sqrt(-F/q2)};
       const ex=(p)=>{const dx=p[0]-ell.c[0],dy=p[1]-ell.c[1],u=(dx*v1[0]+dy*v1[1])/ell.a1,w=(dx*v2[0]+dy*v2[1])/ell.a2;return Math.abs(Math.hypot(u,w)-1)*Math.min(ell.a1,ell.a2)};
-      P=P.filter(p=>ex(p)<3);if(P.length<30)return null;
+      P=P.filter(p=>ex(p)<3);if(P.length<30)return (LV.afDbg='fail7',null);
     }
     cx=ell.c[0];cy=ell.c[1];
   }
-  if(Math.min(ell.a1,ell.a2)<25)return null;
+  if(Math.min(ell.a1,ell.a2)<25)return (LV.afDbg='fail8',null);
   /* E maps a unit circle (board radius 170) to the ellipse, keeping clockwise = clockwise */
   let E=[ell.a1*ell.v1[0],ell.a2*ell.v2[0],ell.a1*ell.v1[1],ell.a2*ell.v2[1]];
   if(E[0]*E[3]-E[1]*E[2]<0){E=[E[0],-E[1],E[2],-E[3]]}
@@ -1703,17 +1746,17 @@ function autoFind(){
   const seq=[];for(let a=0;a<360;a+=.5)seq.push([a,clsAt(At(a,166))]);
   let last=0,lastA=0;const tr=[];
   for(const[a,k]of seq.concat(seq.slice(0,40).map(([a,k])=>[a+360,k]))){if(!k)continue;if(last&&k!==last)tr.push(((lastA+a)/2)%360);last=k;lastA=a}
-  if(tr.length<8)return null;
+  if(tr.length<8)return (LV.afDbg='fail9',null);
   let sx=0,sy=0;for(const a of tr){const t=((a-9)%18+18)%18/18*2*Math.PI;sx+=Math.cos(t);sy+=Math.sin(t)}
   const phi=(Math.atan2(sy,sx)/(2*Math.PI)*18+18)%18;
   /* which of the 20 positions is 20: a red double, closest to straight up in the picture */
   let best=null,bd=-2;
   for(let j=0;j<20;j++){const a0=phi+18*j,p=At(a0,170),dx=p[0]-ell.c[0],dy=p[1]-ell.c[1],dot=-dy/Math.hypot(dx,dy);if(dot>bd){bd=dot;best=a0}}
-  if(best==null)return null;
+  if(best==null)return (LV.afDbg='fail10',null);
   /* first guess (ellipse), then refine with every wire + the outer edge (perspective) */
   let src=[],dst=[];
   for(let k=0;k<20;k++){const b=9+18*k;src.push([166*Math.sin(b*Math.PI/180),-166*Math.cos(b*Math.PI/180)]);dst.push(At(b+best,166))}
-  let Hb=solveHN(src,dst);if(!Hb)return null;
+  let Hb=solveHN(src,dst);if(!Hb)return (LV.afDbg='fail11',null);
   for(let it=0;it<3;it++){
     const s2=[],d2=[];
     /* wires: sample the ring with the current map and see where the colour actually changes */
@@ -1748,7 +1791,7 @@ function liveUI(){
   const ended=LV.darts.length&&liveEnded();
   const msgs={start:'Starting camera…',error:'Couldn’t start the camera. Allow camera access for this site and try again.',
     needcal:'Line Oche up with your board to start. Keep the phone on a stand so it doesn’t move.',
-    watch:!LV.ref?'Hold still… getting a clear look at the board.':LV.cand?'Dart? Checking…':LV.moved?'Movement… waiting for it to settle.':`Watching. Throw dart ${LV.darts.length+1}.`,
+    watch:!LV.ref?'Hold still… getting a clear look at the board.':LV.cand||LV.mcand?'Dart? Checking…':LV.moved?'Movement… waiting for it to settle.':`Watching. Throw dart ${LV.darts.length+1}.`,
     pull:'Visit scored. Pull your darts out – Oche resets when the board is clear.'};
   m.textContent=(S.g.done?'Game shot! Close the camera to see the match stats.':(msgs[LV.state]||''))+(S.cfg.dbg?' · Recording test data':'');
   const fixable=camValid(),w=LV.darts.length?'cur':(fixable&&LV.lastV&&LV.lastV.length?'prev':null);
@@ -2033,7 +2076,7 @@ const A={
   legs:v=>{const s=S.cfg.fmt==='best'?2:1;S.cfg.legs=Math.min(21,Math.max(1,S.cfg.legs+ +v*s))},
   sets:v=>{const s=S.cfg.fmt==='best'?2:1;let x=S.cfg.sets+ +v*s;if(S.cfg.fmt==='best'&&x===2)x=+v>0?3:1;S.cfg.sets=Math.min(13,Math.max(1,x))},
   first:CFG('first'),rot:CFG('rot'),
-  askDbl:CFG('askDbl',bool),hints:CFG('hints',bool),words:CFG('words'),board:CFG('board'),savePhotos:CFG('savePhotos',bool),
+  askDbl:CFG('askDbl',bool),bounce:CFG('bounce',bool),hints:CFG('hints',bool),words:CFG('words'),board:CFG('board'),savePhotos:CFG('savePhotos',bool),
   von:v=>{S.cfg.voice.on=bool(v);if(S.cfg.voice.on)say('Game on')},
   vt:v=>{S.cfg.voice[v]=S.cfg.voice[v]===false},
   vrate:v=>S.cfg.voice.rate=+v,
