@@ -118,6 +118,7 @@ th{font-weight:600}
 #lov.cal{pointer-events:auto;touch-action:none;cursor:crosshair}
 .chip{background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:6px 14px;font:700 22px 'Barlow Condensed',sans-serif}
 .chip.ctot{background:var(--ink);color:var(--bg)}
+.chip.sel{border:2px solid #2f7bd8;background:#e6f0fb}
 .camrow .lv{background:var(--grn);color:#fff;border-color:var(--grn)}
 .lstat{flex-basis:100%;margin:2px 0;font-size:15px;color:var(--mut)}
 .lstat.on{color:var(--grn);font-weight:600}
@@ -1090,7 +1091,9 @@ const DB={db:null,
 function countShots(){DB.count().then(n=>{camN=n||0;if(S&&S.scr==='setup')render()})}
 const camValid=()=>!!(lastCam&&S.g&&JSON.stringify(S.g)===lastCam.after);
 const camH=()=>{if(cam.cal.length!==4)return null;const f=solveH(cam.cal,CALB),i=solveH(CALB,cam.cal);return f&&i?{f,i}:null};
-function camDarts(){const H=camH();return cam.darts.map(d=>d.miss||!H?{n:0,m:1,l:'Miss'}:hit(ap(H.f,[d.x,d.y])))}
+function camDarts(){const H=camH();return cam.darts.map(d=>d.empty?null:d.miss||!H||d.x==null?{n:0,m:1,l:'Miss'}:d.over?d.over:hit(ap(H.f,[d.x,d.y])))}
+/* first free dart slot (or the last one) */
+const camFree=c=>{for(let i=0;i<c.max;i++)if(!c.darts[i]||c.darts[i].empty)return i;return Math.max(0,c.max-1)};
 
 fileEl.addEventListener('change',async()=>{
   const f=fileEl.files[0];fileEl.value='';
@@ -1137,10 +1140,11 @@ function camUI(){
     ins=c.cal.length<4?`Line Oche up with your board (${c.cal.length+1} of 4): tap the <b>outer edge of the double ring</b> in the middle of the <b>${CALL[c.cal.length]}</b> segment. Hold and drag to fine-tune.`:mir?'<b style="color:var(--red)">These points look mirrored or out of order.</b> Start again and go 20 → 6 → 3 → 11 (clockwise).':'Check the <b>numbers</b> round the edge match your board (20 is yellow) and the green lines sit on the wires.';
     ctrl=`<button data-c="calok" class="ok" ${H&&!mir?'':'disabled'}>Board lines up</button><button data-c="calreset">${!c.live&&!c.fix?'Retake photo':'Start again'}</button><button data-c="cancel">Cancel</button>`;
   }else{
-    const ds=camDarts(),tot=ds.reduce((a,d)=>a+dval(d),0);
-    ins=`Tap where each ${S.g.mode==='dart'?'new ':''}dart enters the board (up to ${c.max}). Hold and drag to adjust. Add a miss for any that missed or bounced out.`;
-    ctrl=`<div class="chips">${ds.map((d,i)=>`<button data-c="rm" data-v="${i}" aria-label="Remove ${d.l}">${d.l} ✕</button>`).join('')}${c.darts.length<c.max?`<button data-c="miss">Add miss</button>`:''}</div>
-    <div class="tot">${ds.length} of ${c.max} dart${c.max===1?'':'s'} · <b>${tot}</b>${S.g.type==='x01'&&S.g.mode==='total'&&ds.length<3&&!c.live?' · rest count as misses':''}</div>
+    const ds=camDarts(),tot=ds.reduce((a,d)=>a+(d?dval(d):0),0),nset=ds.filter(Boolean).length;if(c.sel==null||c.sel>=c.max)c.sel=camFree(c);
+    ins=`Pick a dart, then tap where it went into the board. Drag a dot to adjust. If it missed the board or bounced out, tap <b>Dart ${c.sel+1} missed</b>. A dart left blank before a marked one counts as a miss.`;
+    ctrl=`<div class="chips slots">${Array.from({length:c.max},(_,i)=>`<button class="chip${c.sel===i?' sel':''}" data-c="sel" data-v="${i}" aria-pressed="${c.sel===i}">Dart ${i+1} · ${ds[i]?ds[i].l:'–'}</button>`).join('')}</div>
+    <div class="chips"><button data-c="miss">Dart ${c.sel+1} missed</button>${ds[c.sel]?`<button data-c="rm">Clear dart ${c.sel+1}</button>`:''}</div>
+    <div class="tot">${nset} of ${c.max} dart${c.max===1?'':'s'} · <b>${tot}</b>${S.g.type==='x01'&&S.g.mode==='total'&&ds.length<3&&!c.live?' · rest count as misses':''}</div>
     <button data-c="ok" class="ok">${c.fix?'Save fix':'Confirm'} · ${tot}</button><button data-c="recal">Re-line up board</button><button data-c="cancel">Cancel</button>`;
   }
   camEl.innerHTML=`<div class="cin"><p class="ins">${ins}</p><div class="cw"><canvas id="cv"></canvas></div><canvas id="lp" class="lp"></canvas><div class="cc">${ctrl}</div></div>`;
@@ -1165,12 +1169,12 @@ function camDraw(){
     if(lab){x.font=`700 ${18*u}px "Barlow Condensed",sans-serif`;x.lineWidth=4*u;x.strokeStyle='#000';x.strokeText(lab,p[0]+9*u,p[1]-9*u);x.fillStyle='#fff';x.fillText(lab,p[0]+9*u,p[1]-9*u)}
   };
   if(c.step==='cal')c.cal.forEach((p,i)=>dot(p,'#2f7bd8',CALL[i]));
-  else{const ds=camDarts();c.darts.forEach((d,i)=>{if(!d.miss)dot([d.x,d.y],'#d7263d',ds[i].l)})}
+  else{const ds=camDarts();c.darts.forEach((d,i)=>{if(!d.miss&&!d.empty&&d.x!=null)dot([d.x,d.y],c.sel===i?'#2f7bd8':'#d7263d',`${i+1}: ${ds[i].l}`)})}
 }
 function camBind(){
   const cv=document.getElementById('cv'),lp=document.getElementById('lp');let drag=null;
   const pt=e=>{const r=cv.getBoundingClientRect();return[Math.max(0,Math.min(cam.w,(e.clientX-r.left)/r.width*cam.w)),Math.max(0,Math.min(cam.h,(e.clientY-r.top)/r.height*cam.h))]};
-  const L=()=>cam.step==='cal'?cam.cal:cam.darts;
+  const L=()=>cam.step==='cal'?cam.cal:cam.darts;let moved=false;
   const loupe=(e,p)=>{
     const dpr=devicePixelRatio||1,sz=130;lp.width=lp.height=sz*dpr;lp.style.display='block';
     lp.style.left=(e.clientX-sz/2)+'px';lp.style.top=(e.clientY-sz-40<0?e.clientY+40:e.clientY-sz-40)+'px';
@@ -1182,23 +1186,23 @@ function camBind(){
   };
   const move=e=>{
     if(drag==null)return;const p=pt(e),l=L();
-    if(cam.step==='cal')l[drag]=p;else{l[drag].x=p[0];l[drag].y=p[1]}
+    if(cam.step==='cal')l[drag]=p;else{l[drag].x=p[0];l[drag].y=p[1];delete l[drag].over;l[drag].moved=true}
     camDraw();loupe(e,p);
   };
   cv.onpointerdown=e=>{
     const p=pt(e),l=L();let best=-1,bd=28/cam.s;
-    l.forEach((q,i)=>{if(q.miss)return;const qq=cam.step==='cal'?q:[q.x,q.y],d=Math.hypot(qq[0]-p[0],qq[1]-p[1]);if(d<bd){bd=d;best=i}});
+    l.forEach((q,i)=>{if(cam.step!=='cal'&&(q.miss||q.empty||q.x==null))return;const qq=cam.step==='cal'?q:[q.x,q.y],d=Math.hypot(qq[0]-p[0],qq[1]-p[1]);if(d<bd){bd=d;best=i}});
+    if(best>=0&&cam.step==='darts')cam.sel=best;
     if(best<0){
-      if(cam.step==='cal'&&l.length<4)l.push(p);
-      else if(cam.step==='darts'&&l.length<cam.max)l.push({x:p[0],y:p[1]});
+      if(cam.step==='cal'&&l.length<4){l.push(p);best=l.length-1}
+      else if(cam.step==='darts'){const i=cam.sel==null?camFree(cam):cam.sel;while(l.length<i)l.push({empty:true});l[i]={...(l[i]&&!l[i].empty?l[i]:{}),x:p[0],y:p[1],miss:false,placed:true};delete l[i].over;best=i;cam.adv=true}
       else return;
-      best=l.length-1;
     }
     drag=best;try{cv.setPointerCapture(e.pointerId)}catch(_){}
     e.preventDefault();move(e);
   };
   cv.onpointermove=move;
-  cv.onpointerup=cv.onpointercancel=()=>{if(drag==null)return;drag=null;lp.style.display='none';camUI()};
+  cv.onpointerup=cv.onpointercancel=()=>{if(drag==null)return;drag=null;lp.style.display='none';if(cam.adv){cam.adv=false;const i=cam.sel;cam.sel=camFree(cam);if(cam.darts[cam.sel]&&!cam.darts[cam.sel].empty)cam.sel=i}camUI()};
 }
 camEl.addEventListener('click',e=>{
   const b=e.target.closest('[data-c]');if(!b||b.disabled||!cam)return;
@@ -1207,14 +1211,16 @@ camEl.addEventListener('click',e=>{
   if(a==='calok')c.step='darts';
   else if(a==='calreset'){if(!c.live&&!c.fix){camClose();camShoot();return}c.cal=[]}
   else if(a==='recal'){c.cal=[];c.step='cal'}
-  else if(a==='miss'){if(c.darts.length<c.max)c.darts.push({miss:true})}
-  else if(a==='rm')c.darts.splice(+b.dataset.v,1);
+  else if(a==='sel')c.sel=+b.dataset.v;
+  else if(a==='miss'){const i=c.sel;while(c.darts.length<i)c.darts.push({empty:true});c.darts[i]={...(c.darts[i]||{}),miss:true,empty:false,placed:true};delete c.darts[i].over;c.sel=camFree(c);if(c.darts[c.sel]&&!c.darts[c.sel].empty)c.sel=i}
+  else if(a==='rm'){const i=c.sel,o=c.darts[i]||{};c.darts[i]={empty:true,dbgId:o.dbgId};if(i===c.darts.length-1&&!o.dbgId)c.darts.pop();while(c.darts.length&&c.darts[c.darts.length-1].empty)c.darts.pop()}
   else if(a==='cancel'){if(c.fix&&c.orig)applyCam(c.orig,c.origCam);camClose();render();if(c.live&&LV)liveSync();return}
   else if(a==='ok'){camConfirm();return}
   camUI();
 });
 function camConfirm(){
-  const c=cam,ds=camDarts();
+  const c=cam;while(c.darts.length&&c.darts[c.darts.length-1].empty)c.darts.pop();c.darts=c.darts.map(d=>d.empty?{miss:true,placed:true,dbgId:d.dbgId}:d);
+  const ds=camDarts();
   S.cal=c.cal.map(([x,y])=>[x/c.w,y/c.h]);
   if(S.cfg.savePhotos&&(c.fix||Math.random()<.2))saveShot(c,ds);
   const snap={img:c.img,w:c.w,h:c.h,cal:c.cal.map(p=>p.slice()),darts:c.darts.map(d=>({...d})),max:c.max,id:c.id,live:!!c.live};
@@ -1222,9 +1228,11 @@ function camConfirm(){
   if(c.fix)toast(S.cfg.savePhotos?'Fixed – photo saved for training':'Fixed');
   camClose();render();
   if(c.live&&c.fix){accFix(c.id,ds);
-    const keep=new Set();c.darts.forEach((d,i)=>{if(d.dbgId){keep.add(d.dbgId);DBG.update(d.dbgId,d.miss?{final:'Miss',fixed:true,how:'photo'}:{final:ds[i].l,fixPos:[d.x,d.y],fixed:true,how:'photo'})}});
+    const keep=new Set();c.darts.forEach((d,i)=>{if(d.dbgId){keep.add(d.dbgId);if(d.placed||d.moved||d.miss)DBG.update(d.dbgId,d.miss?{final:'Miss',fixed:true,how:'photo'}:{final:ds[i].l,fixPos:[d.x,d.y],fixed:true,how:'photo'})}
+      /* a dart the camera never saw, placed on the photo: keep it in the test data too */
+      else if(d.placed&&LV)d.dbgId=dbgSave('missed','added on photo',{pts:[],t:d.miss?null:[d.x,d.y],q:0,refImg:LV.refImg},c.img,{keep:true,auto:'none',final:ds[i].l,fixed:true,how:'photo',fixPos:d.miss?null:[d.x,d.y],dartNo:i+1})});
     (c.origCam&&c.origCam.darts||[]).forEach(d=>{if(d.dbgId&&!keep.has(d.dbgId))DBG.update(d.dbgId,{final:'removed',fixed:true,how:'photo'})});}
-  if(c.live&&LV){const nd=c.darts.map(d=>({...d}));if(!LV.darts.length&&LV.lastV)LV.lastV=nd;else LV.darts=nd;liveSync()}
+  if(c.live&&LV){const nd=c.darts.map(d=>{const o={...d};delete o.placed;delete o.moved;return o});if(!LV.darts.length&&LV.lastV)LV.lastV=nd;else{if(nd.length>LV.darts.length&&!LV.cand&&!LV.mcand&&LV.pframe){LV.ref=LV.pframe.slice();LV.hiPrev=grabHi()}LV.darts=nd}liveSync()}
 }
 /* Saved training photo: cropped to the board, max 640 px, capped at MAXSHOTS (oldest removed). */
 const MAXSHOTS=300;
@@ -1654,7 +1662,7 @@ function liveAddMissed(n,m){
   if(n===0)pos={miss:true,manual:true};
   else{const r=n===50?0:n===25?11:m===3?101.8:m===2?165:135,a=n>=25?0:SEG.indexOf(n)*18*Math.PI/180,p=LV.Hi?ap(LV.Hi,[r*Math.sin(a),-r*Math.cos(a)]):[null,null];
     pos={x:p[0],y:p[1],over:{n,m,l},manual:true}}
-  if(S.cfg.dbg){const id=dbgSave('missed','added by hand',{pts:[],t:null,q:0,refImg:LV.refImg},grabFull(),{final:l,fixed:true,how:'added',dartNo:LV.darts.length+1});if(id)pos.dbgId=id}
+  {const id=dbgSave('missed','added by hand',{pts:[],t:null,q:0,refImg:LV.refImg},grabFull(),{keep:true,auto:'none',final:l,fixed:true,how:'added',dartNo:LV.darts.length+1});if(id)pos.dbgId=id}
   if(!LV.cand&&!LV.mcand&&LV.pframe){LV.ref=LV.pframe.slice();LV.hiPrev=grabHi()}
   liveDart(pos);toast(`Added ${l} – counted as a dart the camera missed`);
 }
@@ -1672,7 +1680,7 @@ function liveDart(pos){
 function liveMark(arr=LV.darts){
   const img=LV.frame||grabFull();
   lastCam={n:S.undo.length-LV.v0,after:JSON.stringify(S.g),ds:liveScores(arr),
-    snap:{img,w:LV.vw,h:LV.vh,cal:S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]),darts:arr.map(d=>d.miss||d.out?{miss:true,dbgId:d.dbgId}:{x:d.x,y:d.y,dbgId:d.dbgId}),max:LV.max0,id:LV.id,live:true}};
+    snap:{img,w:LV.vw,h:LV.vh,cal:S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]),darts:arr.map(d=>d.miss||d.out?{miss:true,dbgId:d.dbgId}:{x:d.x,y:d.y,dbgId:d.dbgId,...(d.over?{over:d.over}:{}),...(d.manual?{manual:true}:{})}),max:LV.max0,id:LV.id,live:true}};
 }
 const liveEnded=()=>!LV.darts.length||S.g.done||S.g.vn!==LV.vn;
 function liveSync(){if(!LV)return;if(LV.state==='watch'||LV.state==='pull')LV.state=LV.darts.length&&liveEnded()?'pull':'watch';liveUI()}
@@ -2220,6 +2228,7 @@ function liveSet(w,i,n,m){
   const l=n===0?'Miss':n===50?'Bull':n===25?'25':(m===3?'T':m===2?'D':'')+n;
   arr[i]={...arr[i],over:{n,m,l},flag:false};
   if(arr[i].dbgId)DBG.update(arr[i].dbgId,{final:l,fixed:true,how:'picker'});
+  else{arr[i].dbgId=dbgSave('fixed','changed with picker',{pts:arr[i].blob||[],t:arr[i].x!=null?[arr[i].x,arr[i].y]:null,q:0,refImg:LV.refImg},LV.frame||grabFull(),{keep:true,final:l,fixed:true,how:'picker',dartNo:i+1})}
   const L=lastCam;lastCam=null;
   for(let k=0;k<L.n;k++)undo();
   S.toast='';
@@ -2410,7 +2419,7 @@ const DBG={
 function dbgCount(){DBG.count().then(n=>{dbgN=n||0;if(S&&S.scr==='setup'&&S.tab==='settings')render()})}
 const jpg=(cv,max=720)=>new Promise(res=>{if(!cv)return res(null);const k=Math.min(1,max/Math.max(cv.width,cv.height)),c=document.createElement('canvas');c.width=Math.round(cv.width*k);c.height=Math.round(cv.height*k);c.getContext('2d').drawImage(cv,0,0,c.width,c.height);c.toBlob(b=>res(b),'image/jpeg',.78)});
 function dbgSave(kind,reason,c,after,extra){
-  if(!S.cfg.dbg||!LV)return null;
+  if((!S.cfg.dbg&&!(extra&&extra.keep))||!LV)return null;
   const id=Date.now()*1000+Math.floor(Math.random()*1000),pw=LV.pw;
   const step=Math.max(1,Math.ceil(c.pts.length/1500)),blob=[];for(let i=0;i<c.pts.length;i+=step){const j=c.pts[i];blob.push([j%pw,(j/pw|0)])}
   const lbl=c.t&&LV.Hf?hit(ap(LV.Hf,c.t)).l:'';
