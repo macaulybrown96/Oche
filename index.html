@@ -37,7 +37,7 @@ main{max-width:1100px;margin:0 auto;padding:14px 16px 28px}
 .pc.on{background:var(--on);border-color:var(--red)}
 .pc .nm{font-weight:600;display:flex;justify-content:space-between;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pc .nm span{color:var(--mut);font-weight:500;font-size:14px}
-.pc .rem{font:700 clamp(56px,15vw,88px)/1 'Barlow Condensed',sans-serif;margin:4px 0}
+.pc .rem{font:700 clamp(56px,calc(var(--vw,1vw)*15),88px)/1 'Barlow Condensed',sans-serif;margin:4px 0}
 .pc .ln{font-size:14px;color:var(--mut)}
 .vd{display:flex;gap:6px;margin-top:6px;min-height:30px}
 .vd b{background:var(--bg);border-radius:8px;padding:2px 10px;font:600 18px 'Barlow Condensed'}
@@ -58,7 +58,7 @@ main{max-width:1100px;margin:0 auto;padding:14px 16px 28px}
 .mods button.sel{background:var(--red);color:#fff}
 .nums{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:8px}
 .nums button{height:56px;font-size:28px}
-.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:12px;font-weight:600;z-index:9;max-width:90vw;text-align:center}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:12px;font-weight:600;z-index:9;max-width:calc(var(--vw,1vw)*90);text-align:center}
 </style>
 <main id="app"><p style="color:var(--mut)">Loading the scorer…</p></main>
 <style>
@@ -96,7 +96,7 @@ th{font-weight:600}
 .cin{max-width:900px;margin:0 auto}
 .ins{margin:0 0 10px;font-size:16px}
 .cw{display:flex;justify-content:center}
-#vid{width:100%;max-height:65vh;border-radius:10px;background:#000;object-fit:contain}
+#vid{width:100%;max-height:calc(var(--vh,1vh)*65);border-radius:10px;background:#000;object-fit:contain}
 #cv{touch-action:none;border-radius:10px;display:block;cursor:crosshair}
 .lp{position:fixed;width:130px;height:130px;border-radius:50%;border:3px solid #fff;box-shadow:0 4px 16px rgba(0,0,0,.5);pointer-events:none;display:none;z-index:11}
 .cc{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
@@ -113,7 +113,7 @@ th{font-weight:600}
 .lhead .n{font:700 40px/1 'Barlow Condensed',sans-serif}
 .lhead .rt{background:var(--grn);color:#fff;border-radius:8px;padding:2px 10px;font:700 20px 'Barlow Condensed',sans-serif}
 .lwrap{position:relative}
-#lvid{width:100%;max-height:60vh;display:block;border-radius:10px;background:#000;object-fit:contain}
+#lvid{width:100%;max-height:calc(var(--vh,1vh)*60);display:block;border-radius:10px;background:#000;object-fit:contain}
 #lov{position:absolute;left:0;top:0;pointer-events:none}
 #lov.cal{pointer-events:auto;touch-action:none;cursor:crosshair}
 .chip{background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:6px 14px;font:700 22px 'Barlow Condensed',sans-serif}
@@ -125,18 +125,18 @@ th{font-weight:600}
 .lstat .code{font:700 26px 'Barlow Condensed',sans-serif;color:var(--ink);letter-spacing:2px}
 .chip.flag{border:2px solid #e8a400}
 #lgame{display:none}
-#live .cin.pip{display:grid;grid-template-columns:minmax(0,1fr) min(42vw,320px);column-gap:10px;align-items:start;max-width:none}
+#live .cin.pip{display:grid;grid-template-columns:minmax(0,1fr) min(calc(var(--vw,1vw)*42),320px);column-gap:10px;align-items:start;max-width:none}
 #live .pip .lhead{grid-column:1;grid-row:1;flex-direction:column;align-items:flex-start;gap:4px;margin:0}
 #live .pip .lhead .n{font-size:56px}
 #live .pip .lwrap{grid-column:2;grid-row:1/span 2;cursor:zoom-in;border-radius:10px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.35)}
-#live .pip #lvid{max-height:36vh;border-radius:0}
+#live .pip #lvid{max-height:calc(var(--vh,1vh)*36);border-radius:0}
 #live .pip #lgame{display:block;grid-column:1/-1;grid-row:3;margin-top:10px}
 #live .pip #lmsg,#live .pip #lctl{grid-column:1/-1;grid-row:auto;margin:8px 0 0}
 .zrow{flex-basis:100%;display:flex;align-items:center;gap:8px}.zrow span{font-weight:600}.zrow b{min-width:52px;text-align:center;font:700 22px 'Barlow Condensed',sans-serif}
 .zrow button{width:56px;height:48px;font-size:26px;background:var(--pan);border:1px solid var(--line)}
 .chips .lab{align-self:center;font-size:14px;color:var(--mut);margin-right:4px}
 .pick{position:fixed;inset:0;z-index:12;background:rgba(0,0,0,.55);display:grid;place-items:end center;padding:12px}
-.pick .box{width:min(520px,100%);max-height:92vh;overflow:auto}
+.pick .box{width:min(520px,100%);max-height:calc(var(--vh,1vh)*92);overflow:auto}
 .pick .box h2{display:flex;gap:10px;align-items:baseline}
 </style>
 <style>
@@ -173,7 +173,7 @@ select{font:16px Inter,sans-serif;min-height:44px;padding:0 10px;border-radius:1
 .crt tr.shut{opacity:.35}
 .mk3{display:inline-block;color:var(--grn)}
 .prc{background:var(--on);border:2px solid var(--red);border-radius:16px;padding:14px;text-align:center}
-.prc .nm{font-weight:600}.prc .rem{font:700 clamp(64px,18vw,110px)/1 'Barlow Condensed',sans-serif;margin:6px 0}
+.prc .nm{font-weight:600}.prc .rem{font:700 clamp(64px,calc(var(--vw,1vw)*18),110px)/1 'Barlow Condensed',sans-serif;margin:6px 0}
 .prc .ln{color:var(--mut)}.prc .ln s{opacity:.5}.prc .vd{justify-content:center}
 .quickhit{display:flex;gap:8px;margin-bottom:8px}
 .quickhit button{flex:2;height:64px;font-size:26px;background:var(--grn);color:#fff}
@@ -184,11 +184,11 @@ select{font:16px Inter,sans-serif;min-height:44px;padding:0 10px;border-radius:1
 .pc.dead{opacity:.4}
 .camrow .lkon{background:var(--grn);color:#fff;border-color:var(--grn)}
 .resrow{display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-bottom:12px;align-items:stretch}.resrow .alt{margin:0;height:auto}
-@media (orientation:landscape) and (max-height:600px){
+@media (orientation:landscape) and (max-height:600px),(orientation:landscape) and (min-aspect-ratio:3/2){
   .top{padding:4px 12px}.top h1{font-size:24px}.top button{min-height:36px;font-size:16px}
   main{padding:8px 12px 12px;max-width:none}
   .game{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px;align-items:start}
-  .pc{padding:8px 10px}.pc .rem{font-size:clamp(40px,9vh,64px)}.board{gap:6px}
+  .pc{padding:8px 10px}.pc .rem{font-size:clamp(40px,calc(var(--vh,1vh)*9),64px)}.board{gap:6px}
   .hint{margin:6px 0;min-height:32px}.hint b{font-size:20px}
   .disp{padding:2px 12px;margin-bottom:6px}.disp .n{font-size:36px}
   .quick{gap:5px;margin-bottom:5px}.quick button{min-height:34px;font-size:18px}
@@ -196,10 +196,10 @@ select{font:16px Inter,sans-serif;min-height:44px;padding:0 10px;border-radius:1
   .nums{gap:5px}.nums button{height:40px;font-size:22px}.mods{gap:5px;margin-bottom:5px}.mods button{min-height:38px}
   .camrow{margin-bottom:5px}.camrow button{min-height:36px;font-size:16px}
   .quickhit button{height:48px}
-  .prc .rem{font-size:clamp(48px,14vh,80px)}
+  .prc .rem{font-size:clamp(48px,calc(var(--vh,1vh)*14),80px)}
   #live .cin{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;max-width:none}
   #live .lhead{grid-column:1/-1;margin:0}.lhead .n{font-size:28px}
-  #lvid{max-height:calc(100vh - 70px)}
+  #lvid{max-height:calc(calc(var(--vh,1vh)*100) - 70px)}
   #live #lmsg{grid-column:2;grid-row:2;margin:0}#live #lctl{grid-column:2;margin:0}
   #live .lwrap{grid-row:2/span 2}
 }
@@ -914,7 +914,7 @@ function vSettings(){
   return `<h2>Settings</h2>
   ${sec('Caller voice',seg('von',v.on,[[true,'On'],[false,'Off']])+(v.on?`<p class="note" style="margin:8px 0">Choose what the caller says:</p><div class="seg wrap">${tg('gameon','“Game on”')}${tg('scores','Scores')}${tg('max','“One hundred and eighty!”')}${tg('require','“You require…”')}${tg('gameshot','“Game shot”')}${tg('calls','Practice targets')}</div>
     <div class="row2"><span>Speed</span>${seg('vrate',v.rate,[[0.9,'Slow'],[1,'Normal'],[1.15,'Fast']])}</div><button class="alt" data-a="vtest">Test the caller</button>`:'<p class="note">Uses your phone’s own voice. The 180 call is the same volume as everything else.</p>'))}
-  ${sec('Screen',`<div class="seg"><button data-a="landscape">Landscape (full screen)</button><button data-a="portrait">Portrait</button></div><p class="note" style="margin-top:8px">Oche also fits the screen if you just turn the phone sideways (with auto-rotate on).</p>`)}
+  ${sec('Screen',`<p class="note" style="margin:0 0 6px">Size of everything on screen (Oche already fits it to your phone or tablet):</p>${seg('uiz',c.uiz||1,[[.85,'Smaller'],[1,'Auto'],[1.15,'Larger'],[1.3,'Largest']])}<div class="seg" style="margin-top:10px"><button data-a="landscape">Landscape (full screen)</button><button data-a="portrait">Portrait</button></div><p class="note" style="margin-top:8px">Oche also fits the screen if you just turn the phone sideways (with auto-rotate on).</p>`)}
   ${sec('Words',seg('words',c.words,[['uk','UK (treble, visit, bull-up)'],['us','US (triple, round, cork)']]))}
   ${sec('Checkout help',seg('hints',c.hints,[[true,'Show checkout routes'],[false,'League mode (hide)']])+`<div class="row2"><span>Favourite double</span><select data-fav aria-label="Favourite double"><option value="">No preference</option>${FO.map(d=>`<option ${c.fav===d?'selected':''}>${d}</option>`).join('')}</select></div>
     <h3 style="margin-top:10px">Ask darts at double (checkout %)</h3>${seg('askDbl',c.askDbl,[[true,'On'],[false,'Off']])}`)}
@@ -1148,10 +1148,10 @@ function camUI(){
     <button data-c="ok" class="ok">${c.fix?'Save fix':'Confirm'} · ${tot}</button><button data-c="recal">Re-line up board</button><button data-c="cancel">Cancel</button>`;
   }
   camEl.innerHTML=`<div class="cin"><p class="ins">${ins}</p><div class="cw"><canvas id="cv"></canvas></div><canvas id="lp" class="lp"></canvas><div class="cc">${ctrl}</div></div>`;
-  const cv=document.getElementById('cv'),dpr=devicePixelRatio||1;
-  c.s=Math.min((camEl.clientWidth-24)/c.w,innerHeight*.6/c.h);
+  const cv=document.getElementById('cv'),dpr=(devicePixelRatio||1)*zoomOf(camEl);
+  c.s=Math.min((camEl.clientWidth-24)/c.w,innerHeight/zoomOf(camEl)*.6/c.h);
   cv.style.width=c.w*c.s+'px';cv.style.height=c.h*c.s+'px';cv.width=Math.round(c.w*c.s*dpr);cv.height=Math.round(c.h*c.s*dpr);
-  camDraw();camBind();
+  camDraw();camBind();fitPanel(camEl);
 }
 function camDraw(){
   const c=cam,cv=document.getElementById('cv');if(!cv)return;
@@ -1177,7 +1177,7 @@ function camBind(){
   const L=()=>cam.step==='cal'?cam.cal:cam.darts;let moved=false;
   const loupe=(e,p)=>{
     const dpr=devicePixelRatio||1,sz=130;lp.width=lp.height=sz*dpr;lp.style.display='block';
-    lp.style.left=(e.clientX-sz/2)+'px';lp.style.top=(e.clientY-sz-40<0?e.clientY+40:e.clientY-sz-40)+'px';
+    {const zf=zoomOf(lp);lp.style.left=(e.clientX/zf-sz/2)+'px';lp.style.top=(e.clientY/zf-sz-40<0?e.clientY/zf+40:e.clientY/zf-sz-40)+'px'}
     const x=lp.getContext('2d'),src=sz/(3*cam.s);
     x.fillStyle='#000';x.fillRect(0,0,lp.width,lp.height);
     x.drawImage(cam.img,p[0]-src/2,p[1]-src/2,src,src,0,0,lp.width,lp.height);
@@ -1690,7 +1690,7 @@ function liveFinish(){ // visit cut short (darts pulled early): the rest count a
 }
 function liveDraw(){
   const v=document.getElementById('lvid'),o=document.getElementById('lov');if(!v||!o||!LV||!LV.vw)return;
-  const dpr=devicePixelRatio||1,cw=v.clientWidth,ch=v.clientHeight,sc0=Math.min(cw/LV.vw,ch/LV.vh),W=LV.vw*sc0,H=LV.vh*sc0;
+  const dpr=(devicePixelRatio||1)*zoomOf(o),cw=v.clientWidth,ch=v.clientHeight,sc0=Math.min(cw/LV.vw,ch/LV.vh),W=LV.vw*sc0,H=LV.vh*sc0;
   o.style.left=(v.offsetLeft+(cw-W)/2)+'px';o.style.top=(v.offsetTop+(ch-H)/2)+'px';
   o.style.width=W+'px';o.style.height=H+'px';o.width=Math.round(W*dpr);o.height=Math.round(H*dpr);
   const x=o.getContext('2d'),k=o.width/LV.vw,so=LV.state!=='calib'&&!LV.dispT&&LV.off&&LV.pw?[LV.off[0]*LV.vw/LV.pw,LV.off[1]*LV.vh/LV.ph]:[0,0];x.setTransform(k,0,0,k,so[0]*k,so[1]*k);const u=dpr/k;
@@ -1735,13 +1735,13 @@ function calibUI(){
     :'Check the <b>numbers</b> round the edge match your board (20 is yellow) and the green lines sit on the wires. Drag any blue point to adjust.';
   if(LV.autoMsg&&!mir)m.innerHTML=esc(LV.autoMsg)+(n<4?' '+m.innerHTML:'');
   c.innerHTML=`<button class="ok" data-l="calok" ${ok?'':'disabled'}>Board lines up</button>${n===4&&ok?`<button data-l="calrot" data-v="-1">◀ Rotate</button><button data-l="calrot" data-v="1">Rotate ▶</button>`:''}<button data-l="calauto">Find board automatically</button><button data-l="calreset">Start again</button><button data-l="flip">${(S.cfg.face||'environment')==='user'?'Use back camera':'Use front camera'}</button>${LV.zcap?`<div class="zrow"><span>Zoom</span><button data-l="zoom" data-v="-1" aria-label="Zoom out">−</button><b>${(LV.zoom||LV.zcap.min).toFixed(1)}×</b><button data-l="zoom" data-v="1" aria-label="Zoom in">+</button></div>`:''}${LV.calPrev&&LV.calPrev!=='needcal'&&S.cal?`<button data-l="calcancel">Cancel</button>`:''}<button data-l="close">Close camera</button>`;
-  liveDraw();
+  fitPanel(liveEl);liveDraw();
 }
 function calibBind(){
   const o=document.getElementById('lov'),lp=document.getElementById('llp');if(!o||o.dataset.cb)return;o.dataset.cb=1;let drag=null;
   const pt=e=>{const r=o.getBoundingClientRect();return[Math.max(0,Math.min(LV.vw,(e.clientX-r.left)/r.width*LV.vw)),Math.max(0,Math.min(LV.vh,(e.clientY-r.top)/r.height*LV.vh))]};
   const loupe=(e,p)=>{const dpr=devicePixelRatio||1,sz=130,r=o.getBoundingClientRect(),sc=r.width/LV.vw;lp.width=lp.height=sz*dpr;lp.style.display='block';
-    lp.style.left=(e.clientX-sz/2)+'px';lp.style.top=(e.clientY-sz-40<0?e.clientY+40:e.clientY-sz-40)+'px';
+    {const zf=zoomOf(lp);lp.style.left=(e.clientX/zf-sz/2)+'px';lp.style.top=(e.clientY/zf-sz-40<0?e.clientY/zf+40:e.clientY/zf-sz-40)+'px'}
     const x=lp.getContext('2d'),src=sz/(3*sc);x.fillStyle='#000';x.fillRect(0,0,lp.width,lp.height);
     try{x.drawImage(LV.video,p[0]-src/2,p[1]-src/2,src,src,0,0,lp.width,lp.height)}catch(_){}
     x.strokeStyle='#d7263d';x.lineWidth=2*dpr;const m=lp.width/2;x.beginPath();x.moveTo(m-14*dpr,m);x.lineTo(m+14*dpr,m);x.moveTo(m,m-14*dpr);x.lineTo(m,m+14*dpr);x.stroke()};
@@ -2208,7 +2208,7 @@ function liveUI(){
     (LK?`<button data-l="unlink">Unlink phone</button>`:'')+
     `<button data-l="close">Close camera</button>`;
   c.insertAdjacentHTML('beforeend',livePickHTML());
-  liveDraw();
+  fitPanel(liveEl);liveDraw();
 }
 /* Quick fix: tap a dart, tap its real score. The visit is rescored straight away. */
 function livePickHTML(){
@@ -2459,6 +2459,28 @@ async function goLandscape(){
 }
 async function goPortrait(){try{screen.orientation.unlock()}catch(e){}try{if(document.fullscreenElement)await document.exitFullscreen()}catch(e){}render()}
 /* ---------- events ---------- */
+/* ---------- fit the screen ----------
+   Everything is laid out for a ~400 px wide phone, then zoomed to suit the screen it's on (bigger on tablets,
+   a touch smaller on small phones), times the size chosen in Settings. Camera screens also shrink to fit
+   the height without scrolling. */
+const UIZ={auto:1,z:1};
+function uiScale(){
+  const w=innerWidth,h=innerHeight,a=Math.max(.82,Math.min(1.4,Math.min(Math.min(w,h)/400,Math.max(w,h)/820)));
+  const u=(typeof S!=='undefined'&&S&&S.cfg&&+S.cfg.uiz)||1,z=Math.max(.7,Math.min(1.8,a*u));
+  UIZ.auto=a;UIZ.z=z;const r=document.documentElement;r.style.zoom=z;
+  r.style.setProperty('--vh',(h/z/100)+'px');r.style.setProperty('--vw',(w/z/100)+'px');
+  fitPanels();
+}
+/* zoom of an element (all the zooms above it multiplied) */
+const zoomOf=el=>el&&el.currentCSSZoom||UIZ.z||1;
+function fitPanel(host){
+  const el=host&&host.querySelector('.cin');if(!el||host.hidden)return;
+  el.style.zoom='';const avail=host.clientHeight-24,need=el.scrollHeight;
+  if(avail>100&&need>avail+2){el.style.zoom=Math.max(.68,avail/need)}
+}
+function fitPanels(){for(const id of['live','cam']){const h=document.getElementById(id);if(h)fitPanel(h)}if(typeof LV!=='undefined'&&LV)requestAnimationFrame(()=>{try{liveDraw()}catch(e){}})}
+addEventListener('resize',()=>{clearTimeout(UIZ.t);UIZ.t=setTimeout(uiScale,120)});
+addEventListener('orientationchange',()=>setTimeout(uiScale,250));
 const CFG=(k,f=v=>v)=>v=>{S.cfg[k]=f(v)};
 const bool=v=>v==='true',num=v=>+v;
 const A={
@@ -2481,7 +2503,7 @@ const A={
   legs:v=>{const s=S.cfg.fmt==='best'?2:1;S.cfg.legs=Math.min(21,Math.max(1,S.cfg.legs+ +v*s))},
   sets:v=>{const s=S.cfg.fmt==='best'?2:1;let x=S.cfg.sets+ +v*s;if(S.cfg.fmt==='best'&&x===2)x=+v>0?3:1;S.cfg.sets=Math.min(13,Math.max(1,x))},
   first:CFG('first'),rot:CFG('rot'),
-  askDbl:CFG('askDbl',bool),bounce:CFG('bounce',bool),hints:CFG('hints',bool),words:CFG('words'),board:CFG('board'),savePhotos:CFG('savePhotos',bool),
+  askDbl:CFG('askDbl',bool),bounce:CFG('bounce',bool),hints:CFG('hints',bool),words:CFG('words'),uiz:v=>{S.cfg.uiz=+v;uiScale()},board:CFG('board'),savePhotos:CFG('savePhotos',bool),
   von:v=>{S.cfg.voice.on=bool(v);if(S.cfg.voice.on)say('Game on')},
   vt:v=>{S.cfg.voice[v]=S.cfg.voice[v]===false},
   vrate:v=>S.cfg.voice.rate=+v,
@@ -2566,7 +2588,7 @@ const start=d=>{
   if((S.scr==='end'||S.scr==='game')&&!S.g)S.scr='setup';
   if(S.scr==='hist'||S.scr==='sess'||S.scr==='join')S.scr='setup';
   if(S.g){setRO({fat:S.g.fat,fav:S.cfg.fav});if(S.g.vn==null)S.g.vn=1}
-  render();countShots();dbgCount();
+  uiScale();render();countShots();dbgCount();
 };
 hot?.ready?hot.ready(start):start(hot?.data??{});
 }
