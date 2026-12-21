@@ -1212,7 +1212,7 @@ function camBind(){
 camEl.addEventListener('click',e=>{
   const b=e.target.closest('[data-c]');if(!b||b.disabled||!cam)return;
   const a=b.dataset.c,c=cam;
-  if(a==='calok'&&c.calOnly){S.cal=c.cal.map(([x,y])=>[x/c.w,y/c.h]);persist();camClose();if(LV)livePrep();return}
+  if(a==='calok'&&c.calOnly){S.cal=c.cal.map(([x,y])=>[x/c.w,y/c.h]);S.dartLen=[];persist();camClose();if(LV)livePrep();return}
   if(a==='calok')c.step='darts';
   else if(a==='calreset'){if(!c.live&&!c.fix){camClose();camShoot();return}c.cal=[]}
   else if(a==='recal'){c.cal=[];c.step='cal'}
@@ -1234,11 +1234,14 @@ function camConfirm(){
   if(c.fix)toast(S.cfg.savePhotos?'Fixed – photo saved for training':'Fixed');
   camClose();render();
   if(c.live&&c.fix){accFix(c.id,ds);
-    const keep=new Set();c.darts.forEach((d,i)=>{if(d.dbgId){keep.add(d.dbgId);if(d.placed||d.moved||d.miss)DBG.update(d.dbgId,d.miss?{final:'Miss',fixed:true,how:'photo'}:{final:ds[i].l,fixPos:[d.x,d.y],fixed:true,how:'photo'})}
+    const keep=new Set();c.darts.forEach((d,i)=>{const G=LV&&LV.geo&&d.dbgId&&LV.geo[d.dbgId];
+      if(G&&(d.moved||d.placed)&&!d.miss&&d.x!=null&&G.u[2]){const k=G.pw/G.vw,r=((G.fe[0]-d.x*k)*G.u[0]+(G.fe[1]-d.y*k)*G.u[1])/G.u[2];if(r>1.5&&r<9){S.dartLen=[...(S.dartLen||[]),+r.toFixed(2)].slice(-15);recEv('dart length',{r})}}
+      if(d.dbgId){keep.add(d.dbgId);if(d.placed||d.moved||d.miss)DBG.update(d.dbgId,d.miss?{final:'Miss',fixed:true,how:'photo'}:{final:ds[i].l,fixPos:[d.x,d.y],fixed:true,how:'photo'})}
       /* a dart the camera never saw, placed on the photo: keep it in the test data too */
       else if(d.placed&&LV)d.dbgId=dbgSave('missed','added on photo',{pts:[],t:d.miss?null:[d.x,d.y],q:0,refImg:LV.refImg},c.img,{keep:true,auto:'none',final:ds[i].l,fixed:true,how:'photo',fixPos:d.miss?null:[d.x,d.y],dartNo:i+1})});
     (c.origCam&&c.origCam.darts||[]).forEach(d=>{if(d.dbgId&&!keep.has(d.dbgId))DBG.update(d.dbgId,{final:'removed',fixed:true,how:'photo'})});}
-  if(c.live&&LV){const nd=c.darts.map(d=>{const o={...d};delete o.placed;delete o.moved;return o});if(!LV.darts.length&&LV.lastV)LV.lastV=nd;else{LV.darts=nd}liveSync()}
+  if(c.live&&LV){const old={};for(const d of [...LV.darts,...(LV.lastV||[])])if(d.dbgId&&d.blob)old[d.dbgId]=d;
+    const nd=c.darts.map(d=>{const o={...d},b=!d.placed&&!d.moved&&!d.miss&&old[d.dbgId];if(b){o.blob=b.blob;o.set=b.set;o.pre=b.pre}delete o.placed;delete o.moved;return o});if(!LV.darts.length&&LV.lastV)LV.lastV=nd;else{LV.darts=nd}liveSync()}
 }
 /* Saved training photo: cropped to the board, max 640 px, capped at MAXSHOTS (oldest removed). */
 const MAXSHOTS=300;
@@ -1536,16 +1539,48 @@ function dartShape(pts){
     for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const L=grid.get(key(gx+a,gy+b));if(!L)continue;
       for(const j of L){if(j<=i)continue;const dt=(T[j]-T[i])/SQ,ds=V[j]-V[i];if(dt*dt+ds*ds<=G*G){const ri=fd(i),rj=fd(j);if(ri!==rj)par[ri]=rj}}}}
   const cnt=new Map();let best=-1,bc=0;for(let i=0;i<n;i++){if(!M[pts[i]])continue;const r=fd(i),c=(cnt.get(r)||0)+1;cnt.set(r,c);if(c>bc){bc=c;best=r}}
-  const sel=[],idx=[];let t0=1e9,t1=-1e9,s1=0,s2=0;
-  for(let i=0;i<n;i++)if(fd(i)===best){sel.push(pts[i]);idx.push(i);if(T[i]<t0)t0=T[i];if(T[i]>t1)t1=T[i];s1+=V[i];s2+=V[i]*V[i]}
-  const m=sel.length,ext=t1-t0,wid=Math.sqrt(Math.max(0,s2/m-(s1/m)**2)),frac=bc/nIn;
+  let idx=[];for(let i=0;i<n;i++)if(fd(i)===best)idx.push(i);
+  const stats=I=>{let t0=1e9,t1=-1e9,s1=0,s2=0;for(const i of I){if(T[i]<t0)t0=T[i];if(T[i]>t1)t1=T[i];s1+=V[i];s2+=V[i]*V[i]}const m=I.length;return{t0,t1,ext:t1-t0,wid:Math.sqrt(Math.max(0,s2/m-(s1/m)**2))}};
+  const rb=Math.sqrt(LV.area/Math.PI),A=LV.area,wmax=Math.max(4,rb*.1),frac=bc/nIn;
+  let st=stats(idx);
+  /* too wide: often the new dart plus a dart it knocked, or a flight seen side-on next to another. Keep the strongest
+     straight band along the darts' direction if it holds most of the change */
+  if(st.wid>wmax){const bw=Math.max(8,rb*.08),o=idx.slice().sort((a,b)=>V[a]-V[b]);let bi=0,bn=0;
+    for(let a=0,b=0;a<o.length;a++){while(b<o.length&&V[o[b]]-V[o[a]]<=bw)b++;if(b-a>bn){bn=b-a;bi=a}}
+    if(bn>=o.length*.45){const I2=o.slice(bi,bi+bn),s2=stats(I2);if(s2.wid<=wmax&&s2.ext>=8){idx=I2;st=s2}}}
+  const sel=idx.map(i=>pts[i]),{t0,t1,ext,wid}=st,m=sel.length;
   /* the tip: the end of the dart nearest the board */
   let es=0,ec=0;const lim=t0+Math.max(2,ext*.1);for(const i of idx)if(T[i]<=lim){es+=V[i];ec++}
   const s=es/ec,tx=t0*u[0]+s*vx,ty=t0*u[1]+s*vy;
-  const rb=Math.sqrt(LV.area/Math.PI),A=LV.area;
-  const why=frac<.6?'scattered':wid>Math.max(4,rb*.1)?'too wide':(ext<8&&nIn>A*.004&&u[2]>=10)?'not dart-shaped':'';
+  const why=frac<.6?'scattered':wid>wmax?'too wide':(ext<8&&nIn>A*.004&&u[2]>=10)?'not dart-shaped':'';
   sel.big=m;
-  return{ok:!why,why,sel,frac,ext,wid,u,tip:[tx*LV.vw/pw,ty*LV.vh/LV.ph],q:Math.min(1,frac*Math.min(1,.4+ext/20))};
+  /* the far end (back of the flight) and whether the dart runs off the picture */
+  let fx=0,fy=0,fc=0,edge=false;const ph=LV.ph;
+  for(const i of idx){if(T[i]>=t1-6){const j=pts[i];fx+=j%pw+.5;fy+=(j/pw|0)+.5;fc++}}
+  for(const j of sel){const x=j%pw,y=j/pw|0;if(x<pw*.03||x>pw*.97||y<ph*.03||y>ph*.97){edge=true;break}}
+  return{ok:!why,why,sel,frac,ext,wid,u,fe:[fx/fc,fy/fc],edge,tip:[tx*LV.vw/pw,ty*LV.vh/LV.ph],q:Math.min(1,frac*Math.min(1,.4+ext/20))};
+}
+/* ---------- darts whose barrel doesn't show ----------
+   A dark barrel over a black segment changes nothing in the picture, so often only the flight is seen. The back of the
+   flight is still a sure point, and a dart is about the same length every throw from the same spot. So when the shape
+   is much shorter than a whole dart, look along the line from the flight towards the board for the barrel and point,
+   and failing that put the tip one usual dart-length from the back of the flight. The usual length is learned from
+   the tips you fix on the photo. */
+const dartLen=()=>{const a=(S.dartLen||[]).slice(-15).sort((x,y)=>x-y);return a.length>=3?a[a.length>>1]:4.7};
+const lenKnown=()=>(S.dartLen||[]).length>=3;
+function rayTip(sh,g,ref){
+  const{pw,ph}=LV,L=sh.u[2],Rm=dartLen();if(!L||sh.edge||sh.ext>=.65*Rm*L||sh.ext<.3*L)return null;
+  const sh0=meanShift(g,ref),T=Math.max(14,thr()*.7),fe=sh.fe,base=Math.atan2(-sh.u[1],-sh.u[0]);
+  const D=(x,y)=>{const xi=x|0,yi=y|0;if(xi<0||yi<0||xi>=pw||yi>=ph)return 0;const i=yi*pw+xi;return Math.abs(g[i]-ref[i]-sh0)};
+  let best=null;
+  for(let a=-35;a<=35;a+=1.5){const th=base+a*Math.PI/180,dx=Math.cos(th),dy=Math.sin(th),nx=-dy,ny=dx,on=[];let sc=0;
+    for(let s=.6*L;s<=(Rm*1.4)*L;s+=1){let m=0;for(const w of[-1,0,1]){const v=D(fe[0]+dx*s+nx*w,fe[1]+dy*s+ny*w);if(v>m)m=v}const o=m>T;on.push([s,o]);if(o&&s<=Rm*1.17*L)sc++}
+    if(!best||sc>best.sc)best={sc,dx,dy,on}}
+  let last=null,gap=0;for(const[s,o]of best.on){if(o){last=s;gap=0}else if(last!=null&&++gap>1.3*L)break}
+  /* until a few photo fixes have taught us how long the darts look from this spot, only trust a line actually seen */
+  const seen=last!=null&&last>=.72*Rm*L&&last<=1.34*Rm*L;if(!seen&&!lenKnown())return null;
+  const s=seen?last:Rm*L;
+  return[(fe[0]+best.dx*s)*LV.vw/pw,(fe[1]+best.dy*s)*LV.vh/ph];
 }
 /* the board shifted under the camera: move a scored dart's outline with it so it can still be recognised */
 function blobMove(d,nx,ny){
@@ -1555,11 +1590,27 @@ function blobMove(d,nx,ny){
   d.set=new Set(d.blob);
 }
 /* how many scored darts this change covers (darts being pulled out, or a hand over them) */
+/* the changed pixels that are part of a solid patch: a 3x3 shrink, then grown back by 1 px */
+function solidOnly(pts){
+  const pw=LV.pw,S2=new Set(pts),core=[];
+  for(const j of pts){let ok=true;for(let a=-1;a<=1&&ok;a++)for(let b=-1;b<=1;b++)if(!S2.has(j+a*pw+b)){ok=false;break}if(ok)core.push(j)}
+  const C=new Set(core),out=[];
+  for(const j of pts){let ok=false;for(let a=-1;a<=1&&!ok;a++)for(let b=-1;b<=1;b++)if(C.has(j+a*pw+b)){ok=true;break}if(ok)out.push(j)}
+  out.big=out.length;return out;
+}
 function dartsCovered(pts,fr){
-  const S2=new Set(pts);let k=0;
-  for(const d of LV.darts){if(d.miss||d.out||!d.blob||!d.blob.length)continue;let c=0;for(const j of d.blob)if(S2.has(j))c++;if(c>=d.blob.length*fr)k++}
+  const S2=new Set(pts),pw=LV.pw,ph=LV.ph,k0=pw/LV.vw;let k=0;
+  for(const d of LV.darts){if(d.miss||d.out||d.x==null)continue;let c=0,n=0;
+    if(d.blob&&d.blob.length){n=d.blob.length;for(const j of d.blob)if(S2.has(j))c++}
+    else{ /* a dart placed by hand: look along where its barrel and flight would be */
+      const x0=d.x*k0,y0=d.y*k0,u=dartDir(x0,y0)||[1,0],L=(u[2]||12)*dartLen();
+      for(let s=2;s<=L;s+=2){const xi=Math.round(x0+u[0]*s),yi=Math.round(y0+u[1]*s);if(xi<1||yi<1||xi>=pw-1||yi>=ph-1)continue;n++;
+        let hit=false;for(const o of[0,1,-1,pw,-pw])if(S2.has(yi*pw+xi+o)){hit=true;break}if(hit)c++}
+      fr=Math.min(fr,.5)}
+    if(n&&c>=n*fr)k++}
   return k;
 }
+const boardDarts=()=>LV.darts.filter(d=>!d.miss&&!d.out&&d.x!=null).length;
 /* after the board was found again in a new place: the old reference picture moved to match the new view */
 function refAfterMove(ref,oc){
   const{pw,ph}=LV,Ho=solveH(CALB,oc.map(([x,y])=>[x*pw,y*ph])),Hn=LV.Hp;if(!Ho||!Hn||!ref)return null;
@@ -1643,13 +1694,19 @@ function liveStable(g,again){
     if(!LV.cand)LV.hiPrev=grabHi();
     if(!LV.helper&&LV.state==='watch'&&!S.g.done&&LV.omask){
       const op=changedIn(g,LV.ref,LV.omask);
+      /* just after the darts came out the player is still walking back: no dart can have been thrown yet */
+      if(LV.tPull&&Date.now()-LV.tPull<4000){if(again)LV.ref=g;liveUI();return}
       if(op.length>=A*.0015&&op.length<=A*.10&&op.big>=op.length*.45){LV.mcand={set:new Set(op),n:op.length,ref:LV.ref,pts:op,t:null,q:0,refImg:LV.refImg};liveUI();return}
       const b=LV.lastBurst;LV.lastBurst=null;
       if(S.cfg.bounce&&b&&b.dur>=60&&b.dur<=900&&b.max<A*.04&&LV.darts.length<liveMax()){liveDart({miss:true,auto:true,flag:true});toast('Bounce-out? Counted as a miss – tap it to change');return}
     }
     liveUI();return}
   LV.lastBurst=null;
-  const sh=n<=A*.08?dartShape(pts):null;
+  let sh=n<=A*.08?dartShape(pts):null;
+  /* a tiny camera shake lights up every printed edge in thin lines, which hides a new dart among them. Keep only
+     solid patches (they survive a 3x3 shrink) and look for the dart in those */
+  if(!(sh&&sh.ok)&&n>A*.004&&n<=A*.25){const op=solidOnly(pts);let m=0;for(const j of op)if(M[j])m++;
+    if(m>=A*.0012&&m<=A*.08){const s2=dartShape(op);if(s2&&s2.ok){sh=s2;pts=op;n=m}}}
   /* the phone moved? re-find the board. A dart landing shakes the phone too, so the old picture is moved to match
      the new view and the dart is looked for again, rather than being lost with the old picture. */
   if(!again&&n>A*.01&&!(sh&&sh.ok)){
@@ -1667,27 +1724,30 @@ function liveStable(g,again){
   if(k>=0){
     if(LV.helper){LV.darts[k].out=true;linkSend({t:'out',b:ap(LV.Hf,[LV.darts[k].x,LV.darts[k].y])})}else liveOut(k);
     LV.ref=g;liveUI();return}
-  if(LV.state==='pull'){LV.ref=g;LV.lastV=LV.darts;LV.darts=[];LV.state='watch';liveUI();return}
+  if(LV.state==='pull'){LV.ref=g;LV.tPull=Date.now();LV.lastV=LV.darts;LV.darts=[];LV.state='watch';liveUI();return}
   /* darts being pulled out before the visit is over */
-  const pulled=LV.darts.length&&dartsCovered(pts,.8)>=Math.min(2,LV.darts.filter(d=>!d.miss&&!d.out&&d.blob).length||9);
+  /* a "new dart" right where a scored one already is, with that dart's picture changed: it's being pulled out */
+  const tipNear=!!(sh&&sh.tip)&&LV.darts.some(d=>{if(d.miss||d.out||d.x==null)return false;const a=ap(LV.Hf,sh.tip),b=ap(LV.Hf,[d.x,d.y]);return Math.hypot(a[0]-b[0],a[1]-b[1])<7});
+  const nb=boardDarts(),pulled=nb>0&&(dartsCovered(pts,.8)>=Math.min(2,nb)||n>A*.2||(tipNear&&dartsCovered(pts,.6)>=1));
   if(n<=A*.08&&!pulled&&(LV.helper||!S.g.done)){
     /* does it look like a dart? its pieces lined up the way darts point, on the board */
     let t,q,dp=pts,why;
     if(sh){t=sh.tip;q=sh.q;dp=sh.sel;why=sh.why}
     else{const pm=changed(g,LV.ref);dp=pm;t=tipOf(pm);q=LV.lastQ;why=pm.big<pm.length*.45?'scattered':(q<.18&&pm.length>A*.004)?'not dart-shaped':''}
     const[bx,by]=ap(LV.Hf,t),off=Math.hypot(bx,by)>R.do+4;
-    if(off&&!why&&LV.state==='watch'&&!LV.helper&&!S.g.done){LV.mcand={set:new Set(dp),n:dp.length,ref:LV.ref,board:true,pts:dp,t,q,refImg:LV.refImg};liveUI();return}
+    if(off&&!why&&LV.state==='watch'&&!LV.helper&&!S.g.done&&!(LV.tPull&&Date.now()-LV.tPull<4000)){LV.mcand={set:new Set(dp),n:dp.length,ref:LV.ref,board:true,pts:dp,t,q,refImg:LV.refImg};liveUI();return}
     if(why||off){LV.rej=(LV.rej||0)+1;
       dbgSave('rejected',why||'off board',{pts,t,q,refImg:LV.refImg},grabFull());
       LV.ref=g;liveUI();return}
     /* wait half a second: shadows and flicker go away, a dart stays */
-    LV.cand={pts:dp,set:new Set(dp),t,q,ax:sh?sh.u:null,ref:LV.ref,refImg:LV.refImg};liveUI();return}
+    let ray=null;if(sh){try{ray=rayTip(sh,g,LV.ref)}catch(e){}if(ray){const[rx,ry]=ap(LV.Hf,ray);if(Math.hypot(rx,ry)<=R.do+20)t=ray;else ray=null}}
+    LV.cand={pts:dp,set:new Set(dp),t,q,ax:sh?sh.u:null,ray:!!ray,geo:sh?{fe:sh.fe,u:sh.u}:null,ref:LV.ref,refImg:LV.refImg};liveUI();return}
   if(!pulled&&LV.darts.length&&!S.g.done&&!dartsCovered(pts,.6)){
     /* a big change that leaves the darts alone (the phone knocked, the light changed): carry on with the visit */
     LV.ref=LV.raw||g;LV.off=null;LV.hiPrev=grabHi();liveUI();return}
   // darts pulled out (or the light changed)
   if(!LV.helper){if(PEND)fuseNow();if(LV.darts.length)liveFinish()}
-  LV.ref=g;LV.hiPrev=grabHi();if(LV.darts.length)LV.lastV=LV.darts;LV.darts=[];LV.state='watch';
+  LV.ref=g;LV.hiPrev=grabHi();LV.tPull=Date.now();if(LV.darts.length)LV.lastV=LV.darts;LV.darts=[];LV.state='watch';
   liveUI();
 }
 /* ---------- the dart's point ----------
@@ -1746,8 +1806,9 @@ function liveConfirm(g,early){
   const c=LV.cand;LV.cand=null;if(!c)return;
   const pts=changed(g,c.ref,LV.dmask);let ov=0;for(const j of pts)if(c.set.has(j))ov++;
   if(ov<c.pts.length*.6){LV.rej=(LV.rej||0)+1;dbgSave('rejected','vanished',c,grabFull());if(!early)LV.ref=g;liveUI();return}
-  const hiNow=grabHi();try{c.t0=c.t;c.t=pointTip(c,hiNow)}catch(e){}if(hiNow)LV.hiPrev=hiNow;
-  const pos={x:c.t[0],y:c.t[1],blob:c.pts,set:c.set,pre:c.ref,dbgId:dbgSave('dart','',c,grabFull())};
+  const hiNow=grabHi();if(!c.ray)try{c.t0=c.t;c.t=pointTip(c,hiNow)}catch(e){}if(hiNow)LV.hiPrev=hiNow;
+  const pos={x:c.t[0],y:c.t[1],blob:c.pts,set:c.set,pre:c.ref,dbgId:dbgSave('dart',c.ray?'tip from flight':'',c,grabFull())};
+  if(c.geo&&pos.dbgId){LV.geo=LV.geo||{};LV.geo[pos.dbgId]={...c.geo,pw:LV.pw,vw:LV.vw}}
   if(LV.helper){LV.darts.push(pos);linkSend({t:'dart',b:ap(LV.Hf,c.t),q:c.q})}else localDart(pos,c.q);
   if(early){const nr=c.ref.slice(),pw=LV.pw;for(const j of c.pts)for(const k of[j,j-1,j+1,j-pw,j+pw])if(k>=0&&k<nr.length)nr[k]=g[k];LV.ref=nr}
   else LV.ref=g;
@@ -2317,7 +2378,7 @@ function calibAuto(quiet){
 }
 function calibDone(){
   const P=LV.calPts;if(P.length!==4||!solveH(P,CALB))return;
-  S.cal=P.map(([x,y])=>[x/LV.vw,y/LV.vh]);persist();LV.state='needcal';livePrep();
+  S.cal=P.map(([x,y])=>[x/LV.vw,y/LV.vh]);S.dartLen=[];persist();LV.state='needcal';livePrep();
 }
 function liveUI(){
   if(!LV)return;
