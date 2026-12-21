@@ -170,6 +170,19 @@ select{font:16px Inter,sans-serif;min-height:44px;padding:0 10px;border-radius:1
 .res{font:600 22px 'Barlow Condensed',sans-serif;margin:0}
 .pbn{color:var(--grn);font-weight:600;margin:4px 0 0}
 .pc.dead{opacity:.4}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.tile{background:var(--pan);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}
+.tile span{font-size:13px;color:var(--mut)}.tile b{font:700 30px/1.1 'Barlow Condensed',sans-serif}.tile small{font-size:12px;color:var(--mut)}
+h3.sub{font-size:15px;color:var(--mut);margin:16px 0 8px}
+.presets button.selp{background:var(--red);color:#fff}
+.srow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;width:100%;background:var(--pan);border-radius:12px;padding:10px 14px;font:400 16px Inter,sans-serif;min-height:56px}
+.srow small{color:var(--mut)}.srow span b{font-weight:600}
+.pbt{background:var(--grn);color:#fff;border-radius:6px;padding:0 6px}
+.bars i[data-a]{cursor:pointer}
+.back{background:none;color:var(--red);padding:0;font-size:20px;min-height:36px}
+.lt td,.lt th,.vt td,.vt th{text-align:center}.lt small{color:var(--mut);font-weight:400}
+.vt td.tn{color:var(--grn);font-weight:600}.vt td.z{color:var(--mut)}
+details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 </style>
 <div id="live" hidden></div>
 <div id="cam" hidden></div>
@@ -299,7 +312,15 @@ function beginMatch(){
   say('Game on','gameon');
   callTurn(g);
 }
-function resetLeg(g){g.visit=[];g.vd=[];g.vn++;g.round=1;g.p.forEach(q=>{q.lv=0;q.ld=0;q.last=null;if(q.m)q.mi=0});GAMES[g.type].leg(g)}
+function resetLeg(g){g.visit=[];g.vd=[];g.vn++;g.round=1;g.vlog=[];g.p.forEach(q=>{q.lv=0;q.ld=0;q.last=null;if(q.m)q.mi=0;q.l0={pts:q.s.pts,d:q.s.d,dr:q.s.dr,marks:q.s.marks}});GAMES[g.type].leg(g)}
+/* Leg summary kept with the match: darts, points and (X01) every visit, for the session page. */
+function logLeg(g,pi){
+  g.legLog=g.legLog||[];
+  const v=g.vlog||[],last=[...v].reverse().find(x=>x.i===pi);
+  g.legLog.push({n:g.leg,set:g.set,w:pi,co:g.type==='x01'&&last?last.sc:null,
+    p:g.p.map(q=>{const a=q.l0||{pts:0,d:0,dr:0,marks:0};return{dr:q.s.dr-a.dr,d:q.s.d-a.d,pts:q.s.pts-a.pts,mk:q.s.marks-a.marks}}),
+    v:g.type==='x01'?v.slice(0,90):null});
+}
 const nm=(q)=>q.m?q.m[q.mi]:q.name;
 function turnEnd(g){
   const p=g.p[g.cur];if(p.m)p.mi=(p.mi+1)%p.m.length;
@@ -314,7 +335,7 @@ function turnEnd(g){
 }
 function callTurn(g){if(g.done)return;const G=GAMES[g.type];G.call&&G.call(g)}
 function legWon(g,pi){
-  const p=g.p[pi],G=GAMES[g.type];p.L++;p.s.legs++;
+  const p=g.p[pi],G=GAMES[g.type];logLeg(g,pi);p.L++;p.s.legs++;
   let what='leg',ordn=g.leg;
   if(G.legs===false||(g.setsN<=1&&p.L>=g.legsN)){return endMatch(g,pi)}
   if(g.setsN>1&&p.L>=g.legsN){p.St++;g.p.forEach(q=>q.L=0);what='set';ordn=g.set;if(p.St>=g.setsN)return endMatch(g,pi);g.set++;g.legInSet=1}
@@ -332,8 +353,10 @@ function endMatch(g,pi){
   g.done=true;g.win=pi;g.hid=Date.now();
   say(g.type==='practice'?'Well done':'Game shot, and the match','gameshot');
   const G=GAMES[g.type];
-  if(g.type==='practice')pracSave(g);
-  else{H.unshift({id:g.hid,t:g.hid,type:g.type,title:G.title(g),sets:g.setsN>1,w:pi,draw:g.draw,p:g.p.map(q=>({name:q.name,sc:g.setsN>1?q.St:q.L,avg:G.key?G.key(q):''}))});H=H.slice(0,200);store(HK,H)}
+  if(g.type==='practice'){pracSave(g);H.unshift({id:g.hid,t:g.hid,type:'practice',title:G.title(g),w:0,p:[{name:g.p[0].name,sc:'',avg:'',s:{...g.p[0].s}}],cres:g.cres.map(r=>({id:r.id,score:r.score,text:r.text,pb:r.pb})),mins:Math.round((Date.now()-g.t0)/60000)})}
+  else H.unshift({id:g.hid,t:g.hid,type:g.type,title:G.title(g),sets:g.setsN>1,fmt:g.fmt,legsN:g.legs,setsN:g.sets,out:g.out,w:pi,draw:g.draw,
+    p:g.p.map(q=>({name:q.name,sc:g.setsN>1?q.St:q.L,avg:G.key?G.key(q):'',s:{...q.s},team:!!q.m})),legs:g.legLog||[],mins:Math.round((Date.now()-g.t0)/60000)});
+  H=H.slice(0,300);store(HK,H);
   S.scr='end';
 }
 /* One dart, from the pad, the photo screen or the live camera. */
@@ -356,6 +379,7 @@ const ppd=s=>s.d?(s.pts/s.d).toFixed(2):'–';
 const f9=s=>s.f9d?(s.f9p/s.f9d*3).toFixed(2):'–';
 const cop=(s,g)=>g.out==='straight'||!s.coA?'–':`${s.coH}/${s.coA} – ${(s.coH/s.coA*100).toFixed(1)}%`;
 function rec(p,score,darts,real){
+  const g=S.g;if(g&&g.vlog)g.vlog.push({i:g.p.indexOf(p),sc:score,d:real??darts});
   const s=p.s;s.d+=darts;s.dr+=real??darts;s.pts+=score;
   if(p.lv<3){s.f9p+=score;s.f9d+=darts}
   p.lv++;p.ld+=real??darts;p.last=score;
@@ -779,17 +803,74 @@ function vPractice(){
   <p class="note">Turn on the caller in Settings and the phone will speak each target or number. With the live camera on, hits are marked automatically.</p>
   <div class="drills">${PRL.map(card).join('')}</div>`;
 }
+/* ---------- player stats ----------
+   Every finished match or practice is a session in H. A player's overall
+   stats add up all their sessions (totals, not an average of averages). */
+const pkey=n=>String(n||'').trim().toLowerCase();
+function knownPlayers(){const c={};for(const h of H)for(const q of h.p||[])if(q.s&&!q.team){const k=pkey(q.name);c[k]=c[k]||{name:q.name,n:0};c[k].n++}return Object.values(c).sort((a,b)=>b.n-a.n)}
+function agg(name){
+  const k=pkey(name),A={x01:{m:0,w:0,legs:0,pts:0,d:0,dr:0,f9p:0,f9d:0,t180:0,t140:0,t100:0,hi:0,coH:0,coA:0,best:0,bestAvg:0,form:[]},cr:{m:0,w:0,marks:0,d:0,form:[]},other:{m:0,w:0},prac:{n:0,mins:0,best:{},form:{}}};
+  for(const h of [...H].reverse()){const i=(h.p||[]).findIndex(q=>pkey(q.name)===k&&q.s);if(i<0)continue;const s=h.p[i].s,won=h.w===i&&!h.draw&&h.p.length>1;
+    if(h.type==='x01'){const X=A.x01;X.m++;X.w+=won;X.legs+=s.legs||0;for(const f of['pts','d','f9p','f9d','t180','t140','t100','coH','coA'])X[f]+=s[f]||0;X.dr+=s.dr||s.d||0;X.hi=Math.max(X.hi,s.hi||0);if(s.best)X.best=X.best?Math.min(X.best,s.best):s.best;const a=s.d?s.pts/s.d*3:0;X.bestAvg=Math.max(X.bestAvg,a);X.form.push({a,id:h.id})}
+    else if(h.type==='cricket'){const C=A.cr;C.m++;C.w+=won;C.marks+=s.marks||0;C.d+=s.d||0;C.form.push({a:s.d?s.marks/s.d*3:0,id:h.id})}
+    else if(h.type==='practice'){A.prac.n++;A.prac.mins+=h.mins||0;for(const r of h.cres||[]){const lower=DR[r.id]&&DR[r.id].lower,b=A.prac.best[r.id];if(b==null||(lower?r.score<b:r.score>b))A.prac.best[r.id]=r.score;(A.prac.form[r.id]=A.prac.form[r.id]||[]).push({a:r.score,id:h.id})}}
+    else{A.other.m++;A.other.w+=won}}
+  return A;
+}
+const tile=(l,v,sub)=>`<div class="tile"><span>${l}</span><b>${v}</b>${sub?`<small>${sub}</small>`:''}</div>`;
+const formBars=(F,lab)=>{if(F.length<2)return'';const R=F.slice(-20),mx=Math.max(...R.map(r=>r.a),1);return`<div class="trend"><div class="dh"><b>${lab}</b><span class="note">last ${R.length}</span></div><div class="bars">${R.map(r=>`<i data-a="sess" data-v="${r.id}" style="height:${Math.max(4,Math.round(r.a/mx*100))}%" title="${r.a.toFixed(1)}"></i>`).join('')}</div></div>`};
 function vStats(){
-  const D=S.prac.dblStats;
-  const bars=id=>{const P=S.prac[id];if(!P||!P.runs.length)return'';const R=P.runs.slice(-12),mx=Math.max(...R.map(r=>r.score),1);
-    return `<div class="trend"><div class="dh"><b>${DR[id].name}</b><span class="pb">Best ${P.best}</span></div><div class="bars">${R.map(r=>`<i style="height:${Math.max(4,Math.round(r.score/mx*100))}%" title="${esc(r.text)}"></i>`).join('')}</div><p class="note">Last: ${esc(R[R.length-1].text)}</p></div>`};
-  const pr=PRL.map(bars).join('');
-  const dbl=D?Object.entries(D).filter(([,[,a]])=>a>=3).sort((a,b)=>b[1][0]/b[1][1]-a[1][0]/a[1][1]):[];
-  return `<h2>Practice progress</h2>${pr||'<p class="note">Finish a practice drill and your scores show here.</p>'}
-  ${dbl.length?`<h2>Your doubles</h2><p class="note">Hit rate from Doubles training (3+ darts). Pros hit about 40% on D16 and D8.</p><div class="dbls">${dbl.map(([t,[h,a]])=>`<div><b>${t}</b><span>${Math.round(h/a*100)}%</span><small>${h}/${a}</small></div>`).join('')}</div>`:''}
-  <h2>Match history</h2>${H.length?`<div class="hi">${H.map(h=>`<div><small>${new Date(h.t).toLocaleString([], {dateStyle:'medium',timeStyle:'short'})} · ${esc(h.title||h.start)}</small><br>
-   ${h.p.map((q,i)=>`<b style="${i===h.w&&!h.draw?'color:var(--red)':''}">${esc(q.name)} ${q.sc}</b> <small>${q.avg!==''?`(${esc(String(q.avg))})`:''}</small>`).join(' · ')}</div>`).join('')}</div>
-   <button class="alt" data-a="clr">Clear match history</button>`:'<p class="note">No finished matches yet.</p>'}`;
+  const P=knownPlayers();let sel=S.statP;if(!sel||!P.some(x=>pkey(x.name)===pkey(sel)))sel=(P.find(x=>pkey(x.name)===pkey(S.cfg.names[0]))||P[0]||{}).name;
+  const f=S.statF||'all';
+  const A=sel?agg(sel):null,X=A&&A.x01,C=A&&A.cr;
+  let ov='';
+  if(A){
+    ov+=`<div class="tiles">${tile('Matches',X.m+C.m+A.other.m,`${X.w+C.w+A.other.w} won`)}${X.m?tile(W('avg'),X.d?(X.pts/X.d*3).toFixed(2):'–',`best match ${X.bestAvg.toFixed(2)}`)+tile('First 9 avg',X.f9d?(X.f9p/X.f9d*3).toFixed(2):'–')+tile('Checkout',X.coA?(X.coH/X.coA*100).toFixed(1)+'%':'–',X.coA?`${X.coH}/${X.coA} at double`:'')+tile('180s',X.t180)+tile('140–179',X.t140)+tile('100–139',X.t100)+tile('High checkout',X.hi||'–')+tile('Best leg',X.best?X.best+' darts':'–')+tile('Legs won',X.legs)+tile('Darts thrown',X.dr):''}${C.m?tile('Cricket MPR',C.d?(C.marks/C.d*3).toFixed(2):'–',`${C.m} games · ${C.w} won`):''}${A.prac.n?tile('Practice',A.prac.n+' sessions',A.prac.mins?A.prac.mins+' min':''):''}</div>`;
+    ov+=formBars(X.form,'X01 average by match')+formBars(C.form,'Cricket MPR by game');
+    const pb=Object.entries(A.prac.best);if(pb.length)ov+=`<h3 class="sub">Practice bests</h3><div class="tiles">${pb.map(([id,v])=>tile(DR[id]?DR[id].name:id,v,DR[id]&&DR[id].lower?'fewest':'')).join('')}</div>`+Object.entries(A.prac.form).map(([id,F])=>formBars(F,(DR[id]?DR[id].name:id)+' scores')).join('');
+  }
+  const D=S.prac.dblStats,dbl=D?Object.entries(D).filter(([,[,a]])=>a>=3).sort((a,b)=>b[1][0]/b[1][1]-a[1][0]/a[1][1]):[];
+  const ses=H.filter(h=>(!sel||(h.p||[]).some(q=>pkey(q.name)===pkey(sel)))&&(f==='all'||(f==='other'?!['x01','cricket','practice'].includes(h.type||'x01'):(h.type||'x01')===f)));
+  return `${P.length?`<div class="presets">${P.slice(0,12).map(x=>`<button data-a="statP" data-v="${esc(x.name)}" class="${pkey(x.name)===pkey(sel)?'selp':''}">${esc(x.name)}</button>`).join('')}</div>`:''}
+  <h2>${sel?esc(sel):'Your stats'}</h2>${A?ov:'<p class="note">Finish a match or a practice drill and your stats build up here.</p>'}
+  ${dbl.length?`<h3 class="sub">Doubles hit rate</h3><p class="note">From Doubles training. Pros hit about 40% on D16 and D8.</p><div class="dbls">${dbl.map(([t,[h2,a]])=>`<div><b>${t}</b><span>${Math.round(h2/a*100)}%</span><small>${h2}/${a}</small></div>`).join('')}</div>`:''}
+  <h3 class="sub">Sessions</h3>${seg('statF',f,[['all','All'],['x01','X01'],['cricket','Cricket'],['other','Other games'],['practice','Practice']])}
+  ${ses.length?`<div class="hi">${ses.slice(0,60).map(sesRow).join('')}</div>`:'<p class="note">No sessions here yet.</p>'}
+  ${H.length?`<button class="alt" data-a="clr">Clear all sessions</button>`:''}`;
+}
+function sesRow(h){
+  const d=new Date(h.t).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
+  const body=h.type==='practice'?(h.cres||[]).map(r=>`${esc(DR[r.id]?DR[r.id].name:r.id)}: ${esc(r.text)}${r.pb?' · <b class="pbt">PB</b>':''}`).join('<br>')
+    :h.p.map((q,i)=>`<b style="${i===h.w&&!h.draw&&h.p.length>1?'color:var(--red)':''}">${esc(q.name)}${h.p.length>1?' '+q.sc:''}</b> <small>${q.avg!==''&&q.avg!=null?`(${esc(String(q.avg))})`:''}</small>`).join(' · ');
+  return `<button class="srow" data-a="sess" data-v="${h.id}"><small>${d} · ${esc(h.title||String(h.start||''))}${h.mins?` · ${h.mins} min`:''}</small><span>${body}</span></button>`;
+}
+/* per-leg table (used on the session page and the end screen) */
+function legTable(type,players,legs){
+  if(!legs||!legs.length)return'';
+  const x=type==='x01',cr=type==='cricket';
+  const cell=l=>players.map((q,i)=>{const a=l.p[i]||{};return`<td>${x?`${a.dr||0} · ${a.d?(a.pts/a.d*3).toFixed(1):'–'}`:cr?`${a.mk||0} · ${a.d?(a.mk/a.d*3).toFixed(2):'–'}`:`${a.dr||0}`}</td>`}).join('');
+  const rows=legs.map(l=>`<tr><td>${l.n}</td><td>${esc(players[l.w]?players[l.w].name:'')}</td>${cell(l)}${x?`<td>${l.co??''}</td>`:''}</tr>`).join('');
+  let visits='';
+  if(x&&legs.some(l=>l.v&&l.v.length)){
+    visits=legs.filter(l=>l.v&&l.v.length).map(l=>{const per=players.map((q,i)=>l.v.filter(v=>v.i===i).map(v=>v.sc));const n=Math.max(...per.map(a=>a.length));
+      return`<details><summary>Leg ${l.n} – every ${W('visit')}</summary><div class="tw"><table class="vt"><thead><tr><th>#</th>${players.map(q=>`<th>${esc(q.name)}</th>`).join('')}</tr></thead><tbody>${[...Array(n)].map((_,r)=>`<tr><td>${r+1}</td>${per.map(a=>`<td class="${a[r]>=100?'tn':a[r]===0?'z':''}">${a[r]??''}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`}).join('');
+  }
+  return `<h3 class="sub">Leg by leg</h3><div class="tw"><table class="lt"><thead><tr><th>Leg</th><th>Won by</th>${players.map(q=>`<th>${esc(q.name)}<br><small>${x?'darts · avg':cr?'marks · MPR':'darts'}</small></th>`).join('')}${x?'<th>Checkout</th>':''}</tr></thead><tbody>${rows}</tbody></table></div>${visits}`;
+}
+function vSess(){
+  const h=H.find(x=>x.id===S.sid);if(!h)return`<p class="note">That session has gone.</p><button class="big" data-a="tab" data-v="stats">Back</button>`;
+  const d=new Date(h.t).toLocaleString([],{dateStyle:'full',timeStyle:'short'});
+  let body='';
+  if(h.type==='practice')body=(h.cres||[]).map(r=>`<div class="sec"><h3>${esc(DR[r.id]?DR[r.id].name:r.id)}</h3><p class="res">${esc(r.text)}</p>${r.pb?'<p class="pbn">Personal best</p>':''}</div>`).join('');
+  else{
+    const G=GAMES[h.type||'x01'],fake={type:h.type||'x01',out:h.out||'double',p:h.p};
+    const rows=h.p[0]&&h.p[0].s?G.stats(fake):[];
+    body=`<div class="win">${h.draw?'Draw – ':''}${esc(h.p[h.w]?h.p[h.w].name:'')} ${h.p.length>1?'won '+h.p.map(q=>q.sc).join('–'):''}</div>
+    ${rows.length?`<div class="sec"><div class="tw"><table><thead><tr><th></th>${h.p.map(q=>`<th>${esc(q.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(([l,f])=>`<tr><td>${l}</td>${h.p.map(q=>`<td>${f(q.s)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`:'<p class="note">This match was saved before detailed stats were added.</p>'}
+    ${legTable(h.type||'x01',h.p,h.legs)}`;
+  }
+  return `<button class="back" data-a="tab" data-v="stats">‹ Stats</button><p class="note">${d}${h.mins?` · ${h.mins} min`:''}</p><h2>${esc(h.title||'Match')}</h2>${body}
+  <button class="alt" data-a="delsess" data-v="${h.id}">Delete this session</button>`;
 }
 function vSettings(){
   const c=S.cfg,v=c.voice;
@@ -878,6 +959,7 @@ function vEnd(){
   return `<p class="note">Game shot and the match</p><div class="win">${g.draw?'Draw – ':''}${esc(w.name)} wins${G.legs!==false&&(g.legsN>1||g.setsN>1)?' '+sc:''}</div>
   <p class="note">${esc(G.title(g))} · ${g.setsN>1?(g.fmt==='best'?'best of '+g.sets+' sets':'first to '+g.sets+' sets'):(g.fmt==='best'?'best of '+g.legs+' legs':'first to '+g.legs+' leg'+(g.legs>1?'s':''))}</p>
   <div class="sec">${statRows(g)}</div>
+  ${legTable(g.type,g.p,g.legLog)}
   <button class="big" data-a="rematch">Rematch</button>
   <button class="alt" data-a="tab" data-v="play">New match</button>
   ${camValid()?`<button class="alt" data-a="camfix">Wrong? Fix last photo</button>`:''}
@@ -901,6 +983,8 @@ function vModal(){
     <button class="ok" data-a="jgo" ${m.code.length===6?'':'disabled style="opacity:.4"'}>Link</button></div>`;
   }else if(m.t==='clrcam'){
     b=`<h2>Delete all saved board photos?</h2><p class="note">They’re only on this device. This can’t be undone.</p><button class="big" data-a="clrcamOk">Delete photos</button><button class="alt" data-a="mx">Cancel</button>`;
+  }else if(m.t==='delsess'){
+    b=`<h2>Delete this session?</h2><p class="note">Its stats will be taken out of the player totals. This can’t be undone.</p><button class="big" data-a="delsessOk">Delete</button><button class="alt" data-a="mx">Cancel</button>`;
   }else if(m.t==='clr'){
     b=`<h2>Clear all match history?</h2><p class="note">This can’t be undone.</p><button class="big" data-a="clrOk">Clear history</button><button class="alt" data-a="mx">Cancel</button>`;
   }
@@ -910,7 +994,7 @@ function render(){
   const g=S.g,inGame=(S.scr==='game'||S.scr==='end')&&g;
   sub.textContent=S.scr==='game'&&g?(g.type==='practice'?'practice':`${GAMES[g.type].title(g)} · ${g.setsN>1?'Set '+g.set+' · ':''}Leg ${g.leg}`):'darts scorer';
   topb.innerHTML=S.scr==='game'?`<button data-a="undo" ${S.undo.length?'':'disabled'}>Undo</button> <button data-a="menu">Menu</button>`:'';
-  const body=S.scr==='game'&&g?vGame():S.scr==='end'&&g?vEnd():(tabs()+({play:vPlay,practice:vPractice,stats:vStats,settings:vSettings}[S.tab]||vPlay)());
+  const body=S.scr==='sess'?vSess():S.scr==='game'&&g?vGame():S.scr==='end'&&g?vEnd():(tabs()+({play:vPlay,practice:vPractice,stats:vStats,settings:vSettings}[S.tab]||vPlay)());
   app.innerHTML=body+vModal()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');
   persist();
 }
@@ -1503,7 +1587,11 @@ async function exportShots(){
 const CFG=(k,f=v=>v)=>v=>{S.cfg[k]=f(v)};
 const bool=v=>v==='true',num=v=>+v;
 const A={
-  tab:v=>{S.tab=v;if(S.scr!=='game'||S.g?.done)S.scr='setup'},
+  tab:v=>{S.tab=v;if(S.scr!=='game'||S.g?.done)S.scr='setup';scrollTo(0,0)},
+  statP:v=>S.statP=v,statF:v=>S.statF=v,
+  sess:v=>{S.sid=+v;S.scr='sess';scrollTo(0,0)},
+  delsess:v=>S.modal={t:'delsess',id:+v},
+  delsessOk:()=>{H=H.filter(x=>x.id!==S.modal.id);store(HK,H);S.modal=null;S.scr='setup';S.tab='stats'},
   menu:()=>{S.scr='setup';S.tab=S.g&&S.g.type==='practice'?'practice':'play'},
   preset:v=>{Object.assign(S.cfg,PRESETS[+v][1]);if(S.cfg.teams&&S.cfg.names.length<4)while(S.cfg.names.length<4)S.cfg.names.push('Player '+(S.cfg.names.length+1));toast(PRESETS[+v][0]+' set up')},
   type:v=>{S.cfg.type=v;if(!GAMES[v].teams)S.cfg.teams=false;if(v==='killer'&&S.cfg.names.length<2)S.cfg.names.push('Player 2')},
@@ -1589,7 +1677,7 @@ const start=d=>{
   S.prac=S.prac||{};S.tab=S.tab||'play';S.undo=S.undo||[];S.inp=S.inp||'';S.mod=S.mod||1;S.toast='';S.modal=null;
   if(S.g&&!S.g.type){S.g=null;S.undo=[]}
   if((S.scr==='end'||S.scr==='game')&&!S.g)S.scr='setup';
-  if(S.scr==='hist')S.scr='setup';
+  if(S.scr==='hist'||S.scr==='sess')S.scr='setup';
   if(S.g){setRO({fat:S.g.fat,fav:S.cfg.fav});if(S.g.vn==null)S.g.vn=1}
   render();countShots();
 };
