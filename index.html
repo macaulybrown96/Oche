@@ -890,6 +890,9 @@ function vSettings(){
   ${sec('Camera',`<p class="note" style="margin:0 0 8px">The live camera uses a lot of battery and can make phones warm – keep it plugged in for long sessions.</p>`+seg('savePhotos',c.savePhotos,[[false,'Don’t save photos'],[true,'Save photos to improve scoring']])+
     `<p class="note" style="margin:8px 0">When saving, Oche keeps every photo you fix and about 1 in 5 others, cropped to the board (about 50 KB each, up to ${MAXSHOTS}). Kept on this device only. ${camN} saved now.</p>
     <div class="seg">${camN?`<button data-a="clrcam">Clear photos</button><button data-a="exportShots">Export photos</button>`:''}${S.cal?`<button data-a="forgetcal">Forget board position</button>`:''}</div>
+    <h3 style="margin-top:12px">Collect test data</h3>${seg('dbg',!!c.dbg,[[false,'Off'],[true,'On']])}
+    <p class="note" style="margin:8px 0">While on, the live camera saves the before and after pictures for every dart it spots (and anything it ignores), plus your fixes. Export the file and send it to the developer. ${dbgN} saved (up to ${MAXDBG}, about 80 KB each).</p>
+    ${dbgN?`<div class="seg"><button data-a="exportDbg">Export test data</button><button data-a="clrDbg">Clear test data</button></div>`:''}
     <h3 style="margin-top:12px">Camera accuracy (testing)</h3>${accLine('one','One phone')+accLine('two','Two phones')||'<p class="note" style="margin:0 0 6px">Play a few visits with the live camera and the results show here.</p>'}
     ${(S.acc||[]).length?`<div class="seg"><button data-a="accReset">Reset accuracy</button></div>`:''}`)}`;
 }
@@ -1039,8 +1042,8 @@ function hit([x,y]){
   return{n:s,m,l:(m===3?'T':m===2?'D':'')+s};
 }
 const DB={db:null,
-  open(){return new Promise(res=>{try{const r=indexedDB.open('oche-cam',1);r.onupgradeneeded=()=>r.result.createObjectStore('shots',{keyPath:'id'});r.onsuccess=()=>res(DB.db=r.result);r.onerror=()=>res(null)}catch(e){res(null)}})},
-  async tx(mode,fn){const d=DB.db||await DB.open();if(!d)return null;return new Promise(res=>{try{const q=fn(d.transaction('shots',mode).objectStore('shots'));q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)}catch(e){res(null)}})},
+  open(){if(DB.op)return DB.op;return DB.op=new Promise(res=>{try{const r=indexedDB.open('oche-cam',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('shots'))d.createObjectStore('shots',{keyPath:'id'});if(!d.objectStoreNames.contains('dbg'))d.createObjectStore('dbg',{keyPath:'id'})};r.onsuccess=()=>res(DB.db=r.result);r.onerror=()=>res(null)}catch(e){res(null)}})},
+  async tx(mode,fn,st='shots'){const d=DB.db||await DB.open();if(!d)return null;return new Promise(res=>{try{const q=fn(d.transaction(st,mode).objectStore(st));q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)}catch(e){res(null)}})},
   put(o){return DB.tx('readwrite',s=>s.put(o))},
   count(){return DB.tx('readonly',s=>s.count())},
   clear(){return DB.tx('readwrite',s=>s.clear())},
@@ -1184,7 +1187,9 @@ function camConfirm(){
   applyCam(ds,snap);
   if(c.fix)toast(S.cfg.savePhotos?'Fixed – photo saved for training':'Fixed');
   camClose();render();
-  if(c.live&&c.fix)accFix(c.id,ds);
+  if(c.live&&c.fix){accFix(c.id,ds);
+    const keep=new Set();c.darts.forEach((d,i)=>{if(d.dbgId){keep.add(d.dbgId);DBG.update(d.dbgId,d.miss?{final:'Miss',fixed:true,how:'photo'}:{final:ds[i].l,fixPos:[d.x,d.y],fixed:true,how:'photo'})}});
+    (c.origCam&&c.origCam.darts||[]).forEach(d=>{if(d.dbgId&&!keep.has(d.dbgId))DBG.update(d.dbgId,{final:'removed',fixed:true,how:'photo'})});}
   if(c.live&&LV){const nd=c.darts.map(d=>({...d}));if(!LV.darts.length&&LV.lastV)LV.lastV=nd;else LV.darts=nd;liveSync()}
 }
 /* Saved training photo: cropped to the board, max 640 px, capped at MAXSHOTS (oldest removed). */
@@ -1408,6 +1413,7 @@ function liveTick(){
       }
     }
     LV.pframe=g;
+    if(S.cfg.dbg&&LV.ref&&LV.ref!==LV._rs){LV._rs=LV.ref;LV.refImg=grabFull()}
   }
   LV.timer=setTimeout(liveTick,130);
 }
@@ -1428,9 +1434,11 @@ function liveStable(g){
   if(n<=A*.08&&(LV.helper||!S.g.done)){
     /* does it look like a dart? one main shape, on the board, a bit elongated unless tiny */
     const t=tipOf(pts),[bx,by]=ap(LV.Hf,t),q=LV.lastQ;
-    if(pts.big<n*.45||Math.hypot(bx,by)>R.do+4||(q<.18&&n>A*.004)){LV.rej=(LV.rej||0)+1;LV.ref=g;liveUI();return}
+    if(pts.big<n*.45||Math.hypot(bx,by)>R.do+4||(q<.18&&n>A*.004)){LV.rej=(LV.rej||0)+1;
+      dbgSave('rejected',pts.big<n*.45?'scattered':Math.hypot(bx,by)>R.do+4?'off board':'not dart-shaped',{pts,t,q,refImg:LV.refImg},grabFull());
+      LV.ref=g;liveUI();return}
     /* wait half a second: shadows and flicker go away, a dart stays */
-    LV.cand={pts,set:new Set(pts),t,q,ref:LV.ref};liveUI();return}
+    LV.cand={pts,set:new Set(pts),t,q,ref:LV.ref,refImg:LV.refImg};liveUI();return}
   else{ // something big changed: darts pulled out (or the light changed)
     if(!LV.helper){if(PEND)fuseNow();if(LV.darts.length)liveFinish()}
     LV.ref=g;if(LV.darts.length)LV.lastV=LV.darts;LV.darts=[];LV.state='watch';
@@ -1440,8 +1448,8 @@ function liveStable(g){
 function liveConfirm(g,early){
   const c=LV.cand;LV.cand=null;if(!c)return;
   const pts=changed(g,c.ref);let ov=0;for(const j of pts)if(c.set.has(j))ov++;
-  if(ov<c.pts.length*.6){LV.rej=(LV.rej||0)+1;if(!early)LV.ref=g;liveUI();return}
-  const pos={x:c.t[0],y:c.t[1],blob:c.pts,set:c.set,pre:c.ref};
+  if(ov<c.pts.length*.6){LV.rej=(LV.rej||0)+1;dbgSave('rejected','vanished',c,grabFull());if(!early)LV.ref=g;liveUI();return}
+  const pos={x:c.t[0],y:c.t[1],blob:c.pts,set:c.set,pre:c.ref,dbgId:dbgSave('dart','',c,grabFull())};
   if(LV.helper){LV.darts.push(pos);linkSend({t:'dart',b:ap(LV.Hf,c.t),q:c.q})}else localDart(pos,c.q);
   if(early){const nr=c.ref.slice(),pw=LV.pw;for(const j of c.pts)for(const k of[j,j-1,j+1,j-pw,j+pw])if(k>=0&&k<nr.length)nr[k]=g[k];LV.ref=nr}
   else LV.ref=g;
@@ -1486,7 +1494,7 @@ function liveDart(pos){
 function liveMark(arr=LV.darts){
   const img=LV.frame||grabFull();
   lastCam={n:S.undo.length-LV.v0,after:JSON.stringify(S.g),ds:liveScores(arr),
-    snap:{img,w:LV.vw,h:LV.vh,cal:S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]),darts:arr.map(d=>d.miss||d.out?{miss:true}:{x:d.x,y:d.y}),max:LV.max0,id:LV.id,live:true}};
+    snap:{img,w:LV.vw,h:LV.vh,cal:S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]),darts:arr.map(d=>d.miss||d.out?{miss:true,dbgId:d.dbgId}:{x:d.x,y:d.y,dbgId:d.dbgId}),max:LV.max0,id:LV.id,live:true}};
 }
 const liveEnded=()=>!LV.darts.length||S.g.done||S.g.vn!==LV.vn;
 function liveSync(){if(!LV)return;if(LV.state==='watch'||LV.state==='pull')LV.state=LV.darts.length&&liveEnded()?'pull':'watch';liveUI()}
@@ -1575,7 +1583,7 @@ function liveUI(){
     needcal:'Line Oche up with your board to start. Keep the phone on a stand so it doesn’t move.',
     watch:!LV.ref?'Hold still… getting a clear look at the board.':LV.cand?'Dart? Checking…':LV.moved?'Movement… waiting for it to settle.':`Watching. Throw dart ${LV.darts.length+1}.`,
     pull:'Visit scored. Pull your darts out – Oche resets when the board is clear.'};
-  m.textContent=S.g.done?'Game shot! Close the camera to see the match stats.':(msgs[LV.state]||'');
+  m.textContent=(S.g.done?'Game shot! Close the camera to see the match stats.':(msgs[LV.state]||''))+(S.cfg.dbg?' · Recording test data':'');
   const fixable=camValid(),w=LV.darts.length?'cur':(fixable&&LV.lastV&&LV.lastV.length?'prev':null);
   const arr=w==='cur'?LV.darts:w==='prev'?LV.lastV:[],ss=liveScores(arr),st=ss.reduce((a,d)=>a+dval(d),0);
   const chips=arr.length?`<div class="chips">${w==='prev'?'<span class="lab">Last visit</span>':''}${ss.map((d,i)=>`<button class="chip${arr[i].flag?' flag':''}" data-l="pick" data-w="${w}" data-v="${i}" aria-label="Change ${d.l}">${d.l}</button>`).join('')}<span class="chip ctot">= ${st}</span></div>${fixable?'<p class="lstat">Tap a dart to change it.</p>':''}`:'';
@@ -1612,6 +1620,7 @@ function liveSet(w,i,n,m){
   if(n===0||n===25)m=1;if(n===50)m=2;
   const l=n===0?'Miss':n===50?'Bull':n===25?'25':(m===3?'T':m===2?'D':'')+n;
   arr[i]={...arr[i],over:{n,m,l},flag:false};
+  if(arr[i].dbgId)DBG.update(arr[i].dbgId,{final:l,fixed:true,how:'picker'});
   const L=lastCam;lastCam=null;
   for(let k=0;k<L.n;k++)undo();
   S.toast='';
@@ -1776,6 +1785,41 @@ function accStats(m){
 const accLine=(m,lab)=>{const s=accStats(m);return s.n?`<p class="note" style="margin:0 0 6px"><b>${lab}:</b> ${s.right}/${s.n} darts right (${Math.round(s.right/s.n*100)}%) · ${s.wrong} wrong · ${s.missed} missed</p>`:''};
 
 /* ---------- export saved photos (one JSON file with images and dart positions) ---------- */
+/* ---------- test data: everything the camera saw for each dart ----------
+   Before/after pictures, the shape it found, where it put the tip, and what the dart
+   really was once someone fixed it. Kept on this phone until exported. */
+const MAXDBG=150;let dbgN=0;
+const DBG={
+  put:o=>DB.tx('readwrite',s=>s.put(o),'dbg'),
+  get:id=>DB.tx('readonly',s=>s.get(id),'dbg'),
+  count:()=>DB.tx('readonly',s=>s.count(),'dbg'),
+  clear:()=>DB.tx('readwrite',s=>s.clear(),'dbg'),
+  all:()=>DB.tx('readonly',s=>s.getAll(),'dbg'),
+  async update(id,patch){const o=await DBG.get(id);if(o){await DBG.put({...o,...patch,fixedAt:Date.now()})}},
+  async trim(){const n=await DBG.count();if(!n||n<=MAXDBG)return;let left=n-MAXDBG;await DB.tx('readwrite',s=>{const q=s.openCursor();q.addEventListener('success',()=>{const c=q.result;if(c&&left>0){c.delete();left--;c.continue()}});return q},'dbg')}
+};
+function dbgCount(){DBG.count().then(n=>{dbgN=n||0;if(S&&S.scr==='setup'&&S.tab==='settings')render()})}
+const jpg=(cv,max=720)=>new Promise(res=>{if(!cv)return res(null);const k=Math.min(1,max/Math.max(cv.width,cv.height)),c=document.createElement('canvas');c.width=Math.round(cv.width*k);c.height=Math.round(cv.height*k);c.getContext('2d').drawImage(cv,0,0,c.width,c.height);c.toBlob(b=>res(b),'image/jpeg',.78)});
+function dbgSave(kind,reason,c,after){
+  if(!S.cfg.dbg||!LV)return null;
+  const id=Date.now()*1000+Math.floor(Math.random()*1000),pw=LV.pw;
+  const step=Math.max(1,Math.ceil(c.pts.length/1500)),blob=[];for(let i=0;i<c.pts.length;i+=step){const j=c.pts[i];blob.push([j%pw,(j/pw|0)])}
+  const lbl=c.t&&LV.Hf?hit(ap(LV.Hf,c.t)).l:'';
+  const meta={id,t:Date.now(),kind,reason,auto:lbl,final:kind==='dart'?lbl:null,fixed:false,vw:LV.vw,vh:LV.vh,pw,ph:LV.ph,cal:S.cal,tip:c.t,q:c.q,n:c.pts.length,big:c.pts.big||0,area:LV.area,thr:thr(),nz:LV.nz,
+    board:S.cfg.board,game:S.g?S.g.type:null,blob,helper:!!LV.helper,moves:LV.moves||0};
+  Promise.all([jpg(c.refImg),jpg(after)]).then(([b,a])=>DBG.put({...meta,before:b,after:a})).then(()=>DBG.trim()).then(dbgCount);
+  return id;
+}
+async function exportDbg(){
+  if(window.top!==window){toast('Open Oche from its web link to export test data');render();return}
+  const all=await DBG.all();if(!all||!all.length){toast('No test data yet');render();return}
+  const b64=b=>b?new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)}):null;
+  const out=[];for(const s of all)out.push({...s,before:await b64(s.before),after:await b64(s.after)});
+  const blob=new Blob([JSON.stringify({app:'oche',kind:'camera-test-data',version:1,ua:navigator.userAgent,items:out})],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  const t=new Date();a.download=`oche-testdata-${t.getFullYear()}${String(t.getMonth()+1).padStart(2,'0')}${String(t.getDate()).padStart(2,'0')}-${String(t.getHours()).padStart(2,'0')}${String(t.getMinutes()).padStart(2,'0')}.json`;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
 async function exportShots(){
   if(window.top!==window){toast('Open Oche from its web link to export photos');render();return}
   const d=DB.db||await DB.open();if(!d){toast('No saved photos');render();return}
@@ -1851,6 +1895,9 @@ const A={
   forgetcal:()=>{S.cal=null},
   accReset:()=>{S.acc=[]},
   exportShots:()=>{exportShots()},
+  dbg:v=>{S.cfg.dbg=v==='true';dbgCount()},
+  exportDbg:()=>{exportDbg()},
+  clrDbg:()=>{DBG.clear().then(dbgCount)},
   join:()=>{S.modal={t:'join',code:'',mode:'stats'}},
   jm:v=>{S.modal.mode=v},
   hostlink:()=>{S.modal={t:'hostlink'};if(!LK)linkHost()},
@@ -1890,7 +1937,7 @@ const start=d=>{
   if((S.scr==='end'||S.scr==='game')&&!S.g)S.scr='setup';
   if(S.scr==='hist'||S.scr==='sess'||S.scr==='join')S.scr='setup';
   if(S.g){setRO({fat:S.g.fat,fav:S.cfg.fav});if(S.g.vn==null)S.g.vn=1}
-  render();countShots();
+  render();countShots();dbgCount();
 };
 hot?.ready?hot.ready(start):start(hot?.data??{});
 }
