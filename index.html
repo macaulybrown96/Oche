@@ -1512,7 +1512,7 @@ function liveTick(){
         if(LV.still===3){if(LV.burst){LV.lastBurst={dur:Date.now()-LV.burst.t0-390,max:LV.burst.max};LV.burst=null}liveStable(g)}
         else if(LV.still===7&&LV.mcand)liveMissConfirm(g);
         else if(LV.still===7&&LV.cand)liveConfirm(g);
-        else if((LV.still===5||(LV.still>8&&LV.still%8===0))&&!LV.cand&&!LV.mcand){if((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack())){LV.ref=grab();g=LV.ref.slice();LV.off=null;liveUI()}else if((LV.dispT||LV.dispSeed)&&LV.still>=13){LV.dispT=LV.dispSeed=null;liveDraw()}}
+        else if((LV.still===5||(LV.still>8&&LV.still%8===0))&&!LV.cand&&!LV.mcand){if((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack())){LV.ref=grab();g=LV.ref.slice();LV.off=null;LV.hiPrev=grabHi();liveUI()}else if((LV.dispT||LV.dispSeed)&&LV.still>=13){LV.dispT=LV.dispSeed=null;liveDraw()}}
       }
     }
     LV.pframe=g;
@@ -1521,12 +1521,13 @@ function liveTick(){
   LV.timer=setTimeout(liveTick,130);
 }
 function liveStable(g){
-  if(!LV.ref){LV.ref=g;LV.moved=false;liveUI();return}
+  if(!LV.ref){LV.ref=g;LV.moved=false;LV.hiPrev=grabHi();liveUI();return}
   if(!LV.moved)return;
   LV.moved=false;
   if(LV.cand)liveConfirm(g,true);
   let pts=changed(g,LV.ref),n=pts.length;const A=LV.area;
   if(n<A*.0012){
+    if(!LV.cand)LV.hiPrev=grabHi();
     if(!LV.helper&&LV.state==='watch'&&!S.g.done&&LV.omask){
       const op=changedIn(g,LV.ref,LV.omask);
       if(op.length>=A*.0015&&op.length<=A*.10&&op.big>=op.length*.45){LV.mcand={set:new Set(op),n:op.length,ref:LV.ref};liveUI();return}
@@ -1536,7 +1537,7 @@ function liveStable(g){
     liveUI();return}
   LV.lastBurst=null;
   /* the phone moved? re-find the board before reading anything */
-  if(n>A*.01&&((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack(true)))){LV.ref=LV.raw||g;LV.off=null;LV.dispT=null;liveUI();return}
+  if(n>A*.01&&((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack(true)))){LV.ref=LV.raw||g;LV.off=null;LV.hiPrev=grabHi();LV.dispT=null;liveUI();return}
   const k=fellOut(g,pts);
   if(k>=0){
     if(LV.helper){LV.darts[k].out=true;linkSend({t:'out',b:ap(LV.Hf,[LV.darts[k].x,LV.darts[k].y])})}else liveOut(k);
@@ -1553,14 +1554,49 @@ function liveStable(g){
     LV.cand={pts,set:new Set(pts),t,q,ref:LV.ref,refImg:LV.refImg};liveUI();return}
   else{ // something big changed: darts pulled out (or the light changed)
     if(!LV.helper){if(PEND)fuseNow();if(LV.darts.length)liveFinish()}
-    LV.ref=g;if(LV.darts.length)LV.lastV=LV.darts;LV.darts=[];LV.state='watch';
+    LV.ref=g;LV.hiPrev=grabHi();if(LV.darts.length)LV.lastV=LV.darts;LV.darts=[];LV.state='watch';
   }
   liveUI();
+}
+/* ---------- the dart's point ----------
+   The steel point is thin and often the same shade as the board behind it, so the change blob usually stops where the
+   barrel ends – short of where the dart actually went in. Look on along the dart in a sharper picture for the point. */
+function grabHi(){if(!LV||!LV.video)return null;const w=Math.min(960,LV.vw),h=Math.round(w*LV.vh/LV.vw),cv=LV.hiCv||(LV.hiCv=document.createElement('canvas'));
+  if(cv.width!==w||cv.height!==h||!LV.hiCx){cv.width=w;cv.height=h;LV.hiCx=cv.getContext('2d',{willReadFrequently:true})}
+  try{LV.hiCx.drawImage(LV.video,0,0,w,h);return{d:LV.hiCx.getImageData(0,0,w,h).data,W:w,Hh:h,off:LV.off?LV.off.slice():[0,0]}}catch(e){return null}}
+function extendTip(A,B,W,Hh,tip,ax,maxL,offA,offB){
+  const px=(I,o,x,y,c)=>{x+=o[0];y+=o[1];const x0=Math.floor(x),y0=Math.floor(y);if(x0<0||y0<0||x0>=W-1||y0>=Hh-1)return NaN;const fx=x-x0,fy=y-y0,i=(y0*W+x0)*4+c;return(I[i]*(1-fx)+I[i+4]*fx)*(1-fy)+(I[i+W*4]*(1-fx)+I[i+W*4+4]*fx)*fy};
+  const dv=(x,y)=>{let m=0;for(let c=0;c<3;c++){const v=Math.abs(px(A,offA,x,y,c)-px(B,offB,x,y,c));if(!(v>=0))return NaN;if(v>m)m=v}return m};
+  const nx=-ax[1],ny=ax[0],on=[],side=[];
+  for(let s=0;s<=maxL;s+=.5){const cx=tip[0]+ax[0]*s,cy=tip[1]+ax[1]*s;let m=0,sd=0;
+    for(const w of[-1,-.5,0,.5,1]){const v=dv(cx+nx*w,cy+ny*w);if(v>m)m=v}
+    for(const w of[-4,-3,3,4]){const v=dv(cx+nx*w,cy+ny*w);if(v>sd)sd=v}
+    if(!(m>=0)||!(sd>=0))break;on.push(m);side.push(sd)}
+  if(on.length<4)return 0;
+  const srt=side.slice().sort((a,b)=>a-b),T=Math.max(20,(srt[Math.floor(srt.length*.75)]||0)+10);
+  /* the farthest thin new line along the dart (gaps allowed: the point vanishes where it crosses a board colour like its own) */
+  let last=0;for(let k=1;k<on.length;k++)if(on[k]>T&&on[k-1]>T&&on[k]-side[k]>T*.6&&on[k-1]-side[k-1]>T*.6)last=k*.5;
+  return last;
+}
+function pointTip(c,hiNow){
+  const hp=LV.hiPrev;if(!hp||!hiNow||hp.W!==hiNow.W||!c.pts||c.pts.length<8||!LV.Hf||!LV.Hi)return c.t;
+  const pw=LV.pw,k=LV.vw/pw;let mx=0,my=0;for(const j of c.pts){mx+=j%pw;my+=(j/pw|0)}mx/=c.pts.length;my/=c.pts.length;
+  let sxx=0,syy=0,sxy=0;for(const j of c.pts){const x=j%pw-mx,y=(j/pw|0)-my;sxx+=x*x;syy+=y*y;sxy+=x*y}
+  const th=.5*Math.atan2(2*sxy,sxx-syy);let ax=[Math.cos(th),Math.sin(th)];
+  const cx=(mx+.5)*k,cy=(my+.5)*k;if((c.t[0]-cx)*ax[0]+(c.t[1]-cy)*ax[1]<0)ax=[-ax[0],-ax[1]];
+  let t0=1e9,t1=-1e9;for(const j of c.pts){const t=(j%pw-mx)*ax[0]+((j/pw|0)-my)*ax[1];if(t<t0)t0=t;if(t>t1)t1=t}
+  /* at most ~26 mm of point, measured on the board near the tip */
+  const b=ap(LV.Hf,c.t),q0=ap(LV.Hi,b);let ppm=0;for(let a=0;a<6;a++){const p=ap(LV.Hi,[b[0]+5*Math.cos(a),b[1]+5*Math.sin(a)]);ppm=Math.max(ppm,Math.hypot(p[0]-q0[0],p[1]-q0[1])/5)}
+  const hs=hiNow.W/LV.vw,blobL=(t1-t0)*k;
+  const maxL=Math.min(Math.max(25*LV.vw/1280,.6*blobL),26*ppm)*hs,sk=hiNow.W/pw;
+  const s=extendTip(hiNow.d,hp.d,hiNow.W,hiNow.Hh,[c.t[0]*hs,c.t[1]*hs],ax,maxL,[hiNow.off[0]*sk,hiNow.off[1]*sk],[hp.off[0]*sk,hp.off[1]*sk]);
+  return s>0?[c.t[0]+ax[0]*s/hs,c.t[1]+ax[1]*s/hs]:c.t;
 }
 function liveConfirm(g,early){
   const c=LV.cand;LV.cand=null;if(!c)return;
   const pts=changed(g,c.ref);let ov=0;for(const j of pts)if(c.set.has(j))ov++;
   if(ov<c.pts.length*.6){LV.rej=(LV.rej||0)+1;dbgSave('rejected','vanished',c,grabFull());if(!early)LV.ref=g;liveUI();return}
+  const hiNow=grabHi();try{c.t0=c.t;c.t=pointTip(c,hiNow)}catch(e){}if(hiNow)LV.hiPrev=hiNow;
   const pos={x:c.t[0],y:c.t[1],blob:c.pts,set:c.set,pre:c.ref,dbgId:dbgSave('dart','',c,grabFull())};
   if(LV.helper){LV.darts.push(pos);linkSend({t:'dart',b:ap(LV.Hf,c.t),q:c.q})}else localDart(pos,c.q);
   if(early){const nr=c.ref.slice(),pw=LV.pw;for(const j of c.pts)for(const k of[j,j-1,j+1,j-pw,j+pw])if(k>=0&&k<nr.length)nr[k]=g[k];LV.ref=nr}
