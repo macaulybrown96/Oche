@@ -123,6 +123,16 @@ th{font-weight:600}
 .lstat.on{color:var(--grn);font-weight:600}
 .lstat .code{font:700 26px 'Barlow Condensed',sans-serif;color:var(--ink);letter-spacing:2px}
 .chip.flag{border:2px solid #e8a400}
+#lgame{display:none}
+#live .cin.pip{display:grid;grid-template-columns:minmax(0,1fr) min(42vw,320px);column-gap:10px;align-items:start;max-width:none}
+#live .pip .lhead{grid-column:1;grid-row:1;flex-direction:column;align-items:flex-start;gap:4px;margin:0}
+#live .pip .lhead .n{font-size:56px}
+#live .pip .lwrap{grid-column:2;grid-row:1/span 2;cursor:zoom-in;border-radius:10px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+#live .pip #lvid{max-height:36vh;border-radius:0}
+#live .pip #lgame{display:block;grid-column:1/-1;grid-row:3;margin-top:10px}
+#live .pip #lmsg,#live .pip #lctl{grid-column:1/-1;grid-row:auto;margin:8px 0 0}
+.zrow{flex-basis:100%;display:flex;align-items:center;gap:8px}.zrow span{font-weight:600}.zrow b{min-width:52px;text-align:center;font:700 22px 'Barlow Condensed',sans-serif}
+.zrow button{width:56px;height:48px;font-size:26px;background:var(--pan);border:1px solid var(--line)}
 .chips .lab{align-self:center;font-size:14px;color:var(--mut);margin-right:4px}
 .pick{position:fixed;inset:0;z-index:12;background:rgba(0,0,0,.55);display:grid;place-items:end center;padding:12px}
 .pick .box{width:min(520px,100%);max-height:92vh;overflow:auto}
@@ -1263,20 +1273,45 @@ function liveScores(arr=LV.darts){return arr.map(d=>d.over?d.over:d.out?{n:0,m:1
 async function liveOpen(helper){
   if(!navigator.mediaDevices?.getUserMedia||!camAllowed()){toast('Live camera works on the Oche web link: macaulybrown96.github.io/Oche');return}
   liveEl.hidden=false;document.body.style.overflow='hidden';
-  liveEl.innerHTML=`<div class="cin"><div class="lhead" id="lhead"></div><div class="lwrap"><video id="lvid" playsinline muted autoplay></video><canvas id="lov"></canvas></div><canvas id="llp" class="lp"></canvas><p class="ins" id="lmsg"></p><div class="cc" id="lctl"></div></div>`;
+  liveEl.innerHTML=`<div class="cin"><div class="lhead" id="lhead"></div><div id="lgame"></div><div class="lwrap" data-l="big"><video id="lvid" playsinline muted autoplay></video><canvas id="lov"></canvas></div><canvas id="llp" class="lp"></canvas><p class="ins" id="lmsg"></p><div class="cc" id="lctl"></div></div>`;
   LV={darts:[],state:'start',ref:null,pframe:null,still:0,moved:false,helper:!!helper};
   liveUI();
   try{
-    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+    const s=await camStream();
     if(!LV){s.getTracks().forEach(t=>t.stop());return}
-    LV.stream=s;const v=document.getElementById('lvid');v.srcObject=s;
-    await new Promise(r=>{if(v.readyState>=1&&v.videoWidth)r();else v.onloadedmetadata=r});
-    await v.play().catch(()=>{});
-    LV.video=v;
+    await camAttach(s);
     try{LV.wake=await navigator.wakeLock?.request('screen')}catch(e){}
     livePrep();
     liveTick();
   }catch(e){if(LV){LV.state='error';liveUI()}}
+}
+/* back or front camera, with zoom if the phone allows it */
+async function camStream(){
+  const base={facingMode:{ideal:S.cfg.face||'environment'},width:{ideal:1280},height:{ideal:720}};
+  try{return await navigator.mediaDevices.getUserMedia({video:{...base,zoom:true},audio:false})}
+  catch(e){return await navigator.mediaDevices.getUserMedia({video:base,audio:false})}
+}
+async function camAttach(s){
+  LV.stream=s;const v=document.getElementById('lvid');v.srcObject=s;
+  await new Promise(r=>{if(v.readyState>=1&&v.videoWidth)r();else v.onloadedmetadata=r});
+  await v.play().catch(()=>{});
+  LV.video=v;LV.track=s.getVideoTracks()[0];
+  let cp={};try{cp=LV.track.getCapabilities?.()||{}}catch(e){}
+  LV.zcap=cp.zoom&&cp.zoom.max>cp.zoom.min?cp.zoom:null;try{LV.zoom=LV.track.getSettings?.().zoom}catch(e){}
+  if(LV.zcap&&S.cfg.zoom)await camZoom(S.cfg.zoom,true);
+}
+async function camZoom(z,quiet){
+  const c=LV&&LV.zcap;if(!c)return;z=Math.max(c.min,Math.min(c.max,z));
+  try{await LV.track.applyConstraints({advanced:[{zoom:z}]});LV.zoom=z;S.cfg.zoom=z;persist()}catch(e){if(!quiet)toast('Couldn’t change the zoom')}
+}
+async function camFlip(){
+  if(!LV||!LV.stream)return;const old=S.cfg.face||'environment',nf=old==='user'?'environment':'user';
+  S.calBy=S.calBy||{};S.calBy[old]=S.cal;S.cfg.face=nf;S.cfg.zoom=null;S.cal=S.calBy[nf]||null;persist();
+  LV.stream.getTracks().forEach(t=>t.stop());LV.video=null;
+  try{await camAttach(await camStream())}catch(e){LV.state='error';liveUI();return}
+  LV.ref=LV.pframe=null;LV.tk=null;LV.still=0;livePrep();
+  if(LV.state==='calib'||!S.cal){LV.calPrev=S.cal?'watch':'needcal';LV.state='needcal';calibStart()}else trkInit();
+  toast(nf==='user'?'Front camera':'Back camera');
 }
 function liveClose(){
   if(!LV)return;
@@ -1367,7 +1402,7 @@ function trkMatch(g,rad=TR){
 /* check the board's position; if it moved, move the lines and marked darts with it */
 function trkCheck(){
   if(!LV||!LV.tk||!LV.video||LV.state==='needcal'||LV.state==='calib')return false;
-  const g=tgrab(),M=trkMatch(g);if(!M)return false;
+  const g=tgrab(),M=trkMatch(g);LV.tkFail=!M;if(!M)return false;
   const tk=LV.tk,newCal=tk.cal0.map(p=>affAp(M.A,p)),oldCal=tk.cal0.map(p=>affAp(tk.A,p));
   const mv=Math.max(...newCal.map((p,i)=>Math.hypot(p[0]-oldCal[i][0],p[1]-oldCal[i][1])));
   if(mv<.6)return false;
@@ -1426,19 +1461,19 @@ function tipOf(pts){
 }
 function liveTick(){
   if(!LV)return;
-  if(LV.video&&LV.state==='calib'&&LV.calPts&&LV.calPts.length&&(LV.tick=(LV.tick||0)+1)%2===0)calibFollow();
+  if(LV.video&&LV.state==='calib'&&LV.calPts&&LV.calPts.length&&(LV.tick=(LV.tick||0)+1)%2===0){calibFollow();if(LV.tick%8===0)calibWire()}
   if(LV.video&&(LV.state==='watch'||LV.state==='pull'||LV.state==='review')){
     const g=grab();
     if(LV.pframe){
       const mv=motion(g,LV.pframe);
-      if(mv>Math.max(12,LV.area*.0015)){LV.still=0;if(!LV.burst)LV.burst={t0:Date.now(),max:mv};else LV.burst.max=Math.max(LV.burst.max,mv);if(!LV.moved){LV.moved=true;liveUI()}}
+      if(mv>Math.max(12,LV.area*.0015)){LV.still=0;if(!LV.cand&&!LV.mcand&&(LV.mvTick=(LV.mvTick||0)+1)%2===0)wireDisp();if(!LV.burst)LV.burst={t0:Date.now(),max:mv};else LV.burst.max=Math.max(LV.burst.max,mv);if(!LV.moved){LV.moved=true;liveUI()}}
       else{
         LV.still++;
         if(LV.still>=2&&LV.still%4===0)noiseEst(g,LV.pframe);
         if(LV.still===3){if(LV.burst){LV.lastBurst={dur:Date.now()-LV.burst.t0-390,max:LV.burst.max};LV.burst=null}liveStable(g)}
         else if(LV.still===7&&LV.mcand)liveMissConfirm(g);
         else if(LV.still===7&&LV.cand)liveConfirm(g);
-        else if(LV.still>8&&LV.still%12===0&&LV.tk&&!LV.cand){if(trkCheck()){LV.ref=grab();g.set(LV.ref);liveUI()}}
+        else if((LV.still===5||(LV.still>8&&LV.still%8===0))&&!LV.cand&&!LV.mcand){if((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack())){LV.ref=grab();g.set(LV.ref);liveUI()}else if((LV.dispT||LV.dispSeed)&&LV.still>=13){LV.dispT=LV.dispSeed=null;liveDraw()}}
       }
     }
     LV.pframe=g;
@@ -1462,7 +1497,7 @@ function liveStable(g){
     liveUI();return}
   LV.lastBurst=null;
   /* the phone moved? re-find the board before reading anything */
-  if(LV.tk&&n>A*.01&&trkCheck()){LV.ref=g;liveUI();return}
+  if(n>A*.01&&((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack(true)))){LV.ref=g;LV.dispT=null;liveUI();return}
   const k=fellOut(g,pts);
   if(k>=0){
     if(LV.helper){LV.darts[k].out=true;linkSend({t:'out',b:ap(LV.Hf,[LV.darts[k].x,LV.darts[k].y])})}else liveOut(k);
@@ -1573,14 +1608,16 @@ function liveDraw(){
       x.font=`700 ${18*u}px "Barlow Condensed",sans-serif`;x.lineWidth=4*u;x.strokeStyle='#000';x.strokeText(CALL[i],p[0]+9*u,p[1]-9*u);x.fillStyle='#fff';x.fillText(CALL[i],p[0]+9*u,p[1]-9*u)});
     return;
   }
-  if(LV.Hi){
+  const s2=LV.vw/TW,Hd=LV.dispT?[...LV.dispT.slice(0,6).map(v=>v*s2),LV.dispT[6],LV.dispT[7],1]:LV.Hi;
+  if(Hd){
     x.strokeStyle='rgba(52,196,111,.8)';x.lineWidth=1.5*u;
-    const P=(r,t)=>ap(LV.Hi,[r*Math.sin(t),-r*Math.cos(t)]);
+    const P=(r,t)=>ap(Hd,[r*Math.sin(t),-r*Math.cos(t)]);
     for(const r of[R.bo,R.ti,R.to,R.di,R.do]){x.beginPath();for(let a=0;a<=72;a++){const p=P(r,a/72*2*Math.PI);a?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1])}x.stroke()}
-    drawNums(x,LV.Hi,u);
+    for(let s=0;s<20;s++){const t=(s*18-9)*Math.PI/180,p1=P(R.bo,t),p2=P(R.do,t);x.beginPath();x.moveTo(p1[0],p1[1]);x.lineTo(p2[0],p2[1]);x.stroke()}
+    if(LV.big||!document.querySelector('#live .pip'))drawNums(x,Hd,u);
   }
   const sc=liveScores();
-  LV.darts.forEach((d,i)=>{if(d.miss||d.out)return;x.beginPath();x.arc(d.x,d.y,7*u,0,7);x.fillStyle='#d7263d';x.fill();x.lineWidth=2*u;x.strokeStyle='#fff';x.stroke();
+  LV.darts.forEach((d0,i)=>{if(d0.miss||d0.out)return;const d=LV.dispT&&LV.Hf?(q=>({x:q[0],y:q[1]}))(ap(Hd,ap(LV.Hf,[d0.x,d0.y]))):d0;x.beginPath();x.arc(d.x,d.y,7*u,0,7);x.fillStyle='#d7263d';x.fill();x.lineWidth=2*u;x.strokeStyle='#fff';x.stroke();
     x.font=`700 ${20*u}px "Barlow Condensed",sans-serif`;x.lineWidth=4*u;x.strokeStyle='#000';x.strokeText(sc[i].l,d.x+10*u,d.y-10*u);x.fillStyle='#fff';x.fillText(sc[i].l,d.x+10*u,d.y-10*u)});
 }
 /* segment numbers drawn just outside the double ring, so a mis-lined board is obvious */
@@ -1600,7 +1637,7 @@ function calibUI(){
     :mir?'<b style="color:var(--red)">These points look mirrored or out of order.</b> Tap Start again and go 20 → 6 → 3 → 11 (clockwise).'
     :'Check the <b>numbers</b> round the edge match your board (20 is yellow) and the green lines sit on the wires. Drag any blue point to adjust.';
   if(LV.autoMsg&&!mir)m.innerHTML=esc(LV.autoMsg)+(n<4?' '+m.innerHTML:'');
-  c.innerHTML=`<button class="ok" data-l="calok" ${ok?'':'disabled'}>Board lines up</button>${n===4&&ok?`<button data-l="calrot" data-v="-1">◀ Rotate</button><button data-l="calrot" data-v="1">Rotate ▶</button>`:''}<button data-l="calauto">Find board automatically</button><button data-l="calreset">Start again</button>${LV.calPrev&&LV.calPrev!=='needcal'&&S.cal?`<button data-l="calcancel">Cancel</button>`:''}<button data-l="close">Close camera</button>`;
+  c.innerHTML=`<button class="ok" data-l="calok" ${ok?'':'disabled'}>Board lines up</button>${n===4&&ok?`<button data-l="calrot" data-v="-1">◀ Rotate</button><button data-l="calrot" data-v="1">Rotate ▶</button>`:''}<button data-l="calauto">Find board automatically</button><button data-l="calreset">Start again</button><button data-l="flip">${(S.cfg.face||'environment')==='user'?'Use back camera':'Use front camera'}</button>${LV.zcap?`<div class="zrow"><span>Zoom</span><button data-l="zoom" data-v="-1" aria-label="Zoom out">−</button><b>${(LV.zoom||LV.zcap.min).toFixed(1)}×</b><button data-l="zoom" data-v="1" aria-label="Zoom in">+</button></div>`:''}${LV.calPrev&&LV.calPrev!=='needcal'&&S.cal?`<button data-l="calcancel">Cancel</button>`:''}<button data-l="close">Close camera</button>`;
   liveDraw();
 }
 function calibBind(){
@@ -1647,6 +1684,49 @@ function calibPatch(i){
   const m=sm/P.length;let vv=0;for(let j=0;j<P.length;j++){P[j]-=m;vv+=P[j]*P[j]}
   LV.calT[i]={P,sd:Math.sqrt(vv/P.length),off:[p[0]*s-cx,p[1]*s-cy]};
 }
+/* lock the lines onto the wires: refit to the double ring's wires and edge a few times a second */
+function calibWire(){
+  if(LV.calDrag||LV.calPts.length!==4)return false;
+  const s=TW/LV.vw,Hb=solveH(CALB,LV.calPts.map(p=>[p[0]*s,p[1]*s]));if(!Hb)return false;
+  let r;try{r=wireRefine(Hb,ringCls(),2)}catch(e){return false}
+  if(!r||r.n<16||r.res>2.2)return false;
+  const np=CALB.map(p=>ap(r.H,p)),mv=Math.max(...np.map((p,i)=>Math.hypot(p[0]-LV.calPts[i][0]*s,p[1]-LV.calPts[i][1]*s)));
+  if(mv>18)return false;
+  /* the patch tracker keeps the lines steady; the wires correct it when they consistently disagree */
+  const ok=mv>1.5&&LV.cwPend&&Math.max(...np.map((p,i)=>Math.hypot(p[0]-LV.cwPend[i][0],p[1]-LV.cwPend[i][1])))<1.5;LV.cwPend=mv>1.5?np:null;
+  if(ok||(mv>.25&&!LV.calT.some(Boolean))){LV.cwPend=null;LV.calPts=np.map(p=>[p[0]/s,p[1]/s]);LV.calT=[];for(let k=0;k<4;k++)calibPatch(k);liveDraw()}
+  LV.locked=Date.now();return true;
+}
+/* during play: if the wires have moved (phone nudged or wobbled), move the lines and marked darts with them */
+function wireTrack(force){
+  if(!LV||!S.cal||!LV.video||LV.state==='calib'||LV.state==='needcal')return false;
+  let C;try{C=ringCls()}catch(e){return false}
+  const W=TW,Hh=LV.th,cal=S.cal.map(([x,y])=>[x*W,y*Hh]),Hb=solveH(CALB,cal);if(!Hb)return false;
+  const r=wireRefine(Hb,C,2);
+  if(!r||r.n<16||r.res>2)return false;
+  const nc=CALB.map(p=>ap(r.H,p)),mv=Math.max(...nc.map((p,i)=>Math.hypot(p[0]-cal[i][0],p[1]-cal[i][1])));
+  if(mv<(force?4:2)||mv>25){LV.wtPend=null;return false}
+  /* only move when two looks agree, so a dart or a hand can't drag the lines */
+  if(force){}
+  else if(!LV.wtPend||Math.max(...nc.map((p,i)=>Math.hypot(p[0]-LV.wtPend[i][0],p[1]-LV.wtPend[i][1])))>1.2){LV.wtPend=nc;return false}
+  LV.wtPend=null;LV.dispT=null;
+  const ds=[...LV.darts,...(LV.lastV||[])].filter(d=>!d.miss&&d.x!=null).map(d=>[d,ap(LV.Hf,[d.x,d.y])]);
+  S.cal=nc.map(([x,y])=>[x/W,y/Hh]);clearTimeout(LV.pT);LV.pT=setTimeout(persist,2000);
+  livePrep(true);for(const[d,b]of ds){const p=ap(LV.Hi,b);d.x=p[0];d.y=p[1];d.set=null}
+  trkInit();LV.moves=(LV.moves||0)+1;return true;
+}
+/* while the camera is moving: move the drawn lines with the wires straight away (scoring catches up once it's still) */
+function wireDisp(){
+  if(!LV||!S.cal||!LV.Hi)return;
+  /* quick: follow the patches round the rings */
+  if(LV.tk){const M=trkMatch(tgrab());if(M&&M.n>=6){const H=solveH(CALB,LV.tk.cal0.map(p=>affAp(M.A,p)));if(H){LV.dispT=H;liveDraw();return}}}
+  let C;try{C=ringCls()}catch(e){return}
+  const W=TW,Hh=LV.th,start=LV.dispSeed||LV.dispT||solveH(CALB,S.cal.map(([x,y])=>[x*W,y*Hh]));if(!start)return;
+  const r=wireRefine(start,C,3);LV.dispSeed=null;if(!r||r.n<16||r.res>6)return;
+  if(r.res>2.2){LV.dispSeed=r.H;return}
+  const c0=CALB.map(p=>ap(start,p)),c1=CALB.map(p=>ap(r.H,p));if(Math.max(...c1.map((p,i)=>Math.hypot(p[0]-c0[i][0],p[1]-c0[i][1])))>30)return;
+  LV.dispT=r.H;liveDraw();
+}
 function calibFollow(){
   if(!LV.calT||LV.calDrag)return;const g=tgrab(),W=TW,Hh=LV.th,s=TW/LV.vw,T=9,N=(2*T+1)**2;let moved=false;
   LV.calPts.forEach((p,i)=>{const t=LV.calT[i];if(!t||t.sd<5)return;
@@ -1671,8 +1751,26 @@ function solveHN(src,dst){const M=new Float64Array(64),v=new Float64Array(8);
     for(let r=0;r<8;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<9;k++)A[r][k]-=f*A[c][k]}}
   return[...A.map((r,i)=>r[8]/r[i]),1];
 }
-function autoFind(){
-  if(!LV||!LV.video)return (LV.afDbg='fail1',null);
+/* image of the double ring (conic, coords relative to the bull) + bull -> board-to-image homography, up to a turn */
+function rectify(ell){
+  const[a,b,c,d,e]=ell.k,[ox,oy]=ell.o;
+  /* line at infinity = polar of the bull: (d/2, e/2, -1) -> scale so the last term is 1 */
+  const l1=-d/2,l2=-e/2;
+  /* P: x -> (x, y, l1 x + l2 y + 1). Conic in new coords: C' = P^-T C P^-1, P^-1 = [[1,0,0],[0,1,0],[-l1,-l2,1]] */
+  const C=[[a,b/2,d/2],[b/2,c,e/2],[d/2,e/2,-1]],Pi=[[1,0,0],[0,1,0],[-l1,-l2,1]];
+  const mul=(A,B)=>A.map((r,i)=>B[0].map((_,j)=>r.reduce((s,_,k)=>s+A[i][k]*B[k][j],0))),T=A=>A[0].map((_,j)=>A.map(r=>r[j]));
+  const Cp=mul(mul(T(Pi),C),Pi),f=Cp[2][2];if(!(f<0))return null;
+  const q11=Cp[0][0]/-f,q12=Cp[0][1]/-f,q22=Cp[1][1]/-f;
+  /* K = 170 * sqrt(Q) (symmetric square root) */
+  const tr=q11+q22,dt=q11*q22-q12*q12;if(dt<=0||tr<=0)return null;const sd=Math.sqrt(dt),tt=Math.sqrt(tr+2*sd);
+  const K=[[(q11+sd)/tt*170,q12/tt*170],[q12/tt*170,(q22+sd)/tt*170]];
+  /* board = K * P(x - o); invert: image = o + P^-1 K^-1 board */
+  const kd=K[0][0]*K[1][1]-K[0][1]*K[1][0],Ki=[[K[1][1]/kd,-K[0][1]/kd,0],[-K[1][0]/kd,K[0][0]/kd,0],[0,0,1]];
+  const M=mul([[1,0,ox],[0,1,oy],[0,0,1]],mul(Pi,Ki)),s=M[2][2];
+  return [M[0][0]/s,M[0][1]/s,M[0][2]/s,M[1][0]/s,M[1][1]/s,M[1][2]/s,M[2][0]/s,M[2][1]/s,1];
+}
+/* the board's ring colours: 1 / 2 = the two ring colours (2 = dark parts when the rings only have one colour) */
+function ringCls(){
   tgrab();const W=TW,Hh=LV.th,d=LV.tcx.getImageData(0,0,W,Hh).data,cls=new Uint8Array(W*Hh);
   /* rings = strongly coloured pixels of any colour; the board's two ring colours are found from the picture
      (red/green, red/black, blue/red ...). Black/white/cream singles are low-saturation and ignored. */
@@ -1688,6 +1786,36 @@ function autoFind(){
   const H1=p1*10+5,H2=p2>=0?p2*10+5:-999,two=p2>=0&&sm[p2]>sm[p1]*.15;
   /* only one ring colour (e.g. red rings with black/white everywhere else): the other class is "dark" ring parts */
   for(let i=0;i<cls.length;i++){const hh=hue[i];if(hh<0)continue;const d1=hd(hh,H1),d2=two?hd(hh,H2):999;if(d1<=d2&&d1<35)cls[i]=1;else if(d2<35)cls[i]=2}
+  /* one-colour rings (e.g. red and black): dark ring parts count as the second colour */
+  const lum=i=>(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10;
+  const clsAt=(p)=>{let n1=0,n2=0,dk=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const x=Math.round(p[0])+dx,y=Math.round(p[1])+dy;if(x<0||y<0||x>=W||y>=Hh)continue;const i=y*W+x,k=cls[i];if(k===1)n1++;else if(k===2)n2++;else if(!two&&lum(i)<70)dk++}
+    if(!two)n2=dk;return n1>n2&&n1>=3?1:n2>n1&&n2>=3?2:0};
+  return{W,Hh,d,cls,two,H1,H2,lum,clsAt};
+}
+/* fit the board map to the wires round the double ring and the ring's outer edge (works from any close guess) */
+function wireRefine(Hb,C,its){
+  const{W,Hh,cls,clsAt}=C;let nW=0,res=99;
+  for(let it=0;it<its;it++){
+    const s2=[],d2=[];
+    /* wires: sample the ring with the current map and see where the colour actually changes */
+    let lk=0,la=0;for(let a=-9;a<=369;a+=.5){const p=ap(Hb,[166*Math.sin(a*Math.PI/180),-166*Math.cos(a*Math.PI/180)]),k=clsAt(p);if(!k)continue;
+      if(lk&&k!==lk){const m=(la+a)/2,b=Math.round((m-9)/18)*18+9;if(Math.abs(m-b)<6){const q=ap(Hb,[166*Math.sin(m*Math.PI/180),-166*Math.cos(m*Math.PI/180)]);s2.push([166*Math.sin(b*Math.PI/180),-166*Math.cos(b*Math.PI/180)]);d2.push(q)}}lk=k;la=a}
+    /* outer edge every 15 degrees: furthest ring pixel along the board radius */
+    const col=p=>{let n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const x=Math.round(p[0])+dx,y=Math.round(p[1])+dy;if(x>=0&&y>=0&&x<W&&y<Hh&&cls[y*W+x])n++}return n>=3};
+    for(let a=0;a<360;a+=15){let far=null;for(let r=150;r<=195;r+=.5){const p=ap(Hb,[r*Math.sin(a*Math.PI/180),-r*Math.cos(a*Math.PI/180)]);if(col(p))far=p}if(far){s2.push([170*Math.sin(a*Math.PI/180),-170*Math.cos(a*Math.PI/180)]);d2.push(far)}}
+    if(s2.length<12)break;let H2=solveHN(s2,d2);if(!H2)break;
+    /* drop stray points (logos, darts, glare) and fit again */
+    const err=H=>s2.map((p,k)=>{const q=ap(H,p);return Math.hypot(q[0]-d2[k][0],q[1]-d2[k][1])});
+    let ee=err(H2),md=ee.slice().sort((a,b)=>a-b)[ee.length>>1],keep=ee.map(e=>e<Math.max(1.5,2.5*md));
+    const s3=s2.filter((_,k)=>keep[k]),d3=d2.filter((_,k)=>keep[k]);if(s3.length<12)break;
+    H2=solveHN(s3,d3);if(!H2)break;Hb=H2;nW=s3.length;
+    let e=0;for(let k=0;k<s3.length;k++){const q=ap(Hb,s3[k]);e+=Math.hypot(q[0]-d3[k][0],q[1]-d3[k][1])}res=e/s3.length;
+  }
+  return nW?{H:Hb,n:nW,res}:null;
+}
+function autoFind(){
+  if(!LV||!LV.video)return (LV.afDbg='fail1',null);
+  const C=ringCls(),{W,Hh,d,cls,two,H1,H2,lum,clsAt}=C;
   let xs=[],ys=[];for(let i=0;i<cls.length;i+=2)if(cls[i]){xs.push(i%W);ys.push(i/W|0)}
   if(xs.length<200)return (LV.afDbg='fail2',null);
   const med=a=>{const s=a.slice().sort((p,q)=>p-q);return s[s.length>>1]};
@@ -1727,21 +1855,21 @@ function autoFind(){
       const tr=a+c,df=Math.sqrt(((a-c)/2)**2+(b/2)**2),l1=tr/2+df,l2=tr/2-df;if(l1<=0||l2<=0||F>=0)return (LV.afDbg='fail6',null);
       const ang=.5*Math.atan2(b,a-c),v1=[Math.cos(ang),Math.sin(ang)],v2=[-Math.sin(ang),Math.cos(ang)];
       const q1=a*v1[0]**2+b*v1[0]*v1[1]+c*v1[1]**2,q2=a*v2[0]**2+b*v2[0]*v2[1]+c*v2[1]**2;
-      ell={c:[cx+x0,cy+y0],v1,v2,a1:Math.sqrt(-F/q1),a2:Math.sqrt(-F/q2)};
+      ell={c:[cx+x0,cy+y0],v1,v2,a1:Math.sqrt(-F/q1),a2:Math.sqrt(-F/q2),k:[a,b,c,dd,e],o:[cx,cy]};
       const ex=(p)=>{const dx=p[0]-ell.c[0],dy=p[1]-ell.c[1],u=(dx*v1[0]+dy*v1[1])/ell.a1,w=(dx*v2[0]+dy*v2[1])/ell.a2;return Math.abs(Math.hypot(u,w)-1)*Math.min(ell.a1,ell.a2)};
       P=P.filter(p=>ex(p)<3);if(P.length<30)return (LV.afDbg='fail7',null);
     }
-    cx=ell.c[0];cy=ell.c[1];
+    /* keep rays from the bull: under a steep angle the ellipse's centre isn't the bull */
+    break;
   }
   if(Math.min(ell.a1,ell.a2)<25)return (LV.afDbg='fail8',null);
   /* E maps a unit circle (board radius 170) to the ellipse, keeping clockwise = clockwise */
   let E=[ell.a1*ell.v1[0],ell.a2*ell.v2[0],ell.a1*ell.v1[1],ell.a2*ell.v2[1]];
   if(E[0]*E[3]-E[1]*E[2]<0){E=[E[0],-E[1],E[2],-E[3]]}
-  const At=(deg,r)=>{const t=deg*Math.PI/180,u=r/170*Math.sin(t),w=-r/170*Math.cos(t);return[ell.c[0]+E[0]*u+E[1]*w,ell.c[1]+E[2]*u+E[3]*w]};
-  /* one-colour rings (e.g. red and black): dark ring parts count as the second colour */
-  const lum=i=>(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10;
-  const clsAt=(p)=>{let n1=0,n2=0,dk=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const x=Math.round(p[0])+dx,y=Math.round(p[1])+dy;if(x<0||y<0||x>=W||y>=Hh)continue;const i=y*W+x,k=cls[i];if(k===1)n1++;else if(k===2)n2++;else if(!two&&lum(i)<70)dk++}
-    if(!two)n2=dk;return n1>n2&&n1>=3?1:n2>n1&&n2>=3?2:0};
+  let At=(deg,r)=>{const t=deg*Math.PI/180,u=r/170*Math.sin(t),w=-r/170*Math.cos(t);return[ell.c[0]+E[0]*u+E[1]*w,ell.c[1]+E[2]*u+E[3]*w]};
+  /* better: the ring's ellipse plus the bull give the board's tilt exactly (only the turn is unknown) */
+  {const G=rectify(ell);if(G)At=(deg,r)=>{const t=deg*Math.PI/180;return ap(G,[r*Math.sin(t),-r*Math.cos(t)])}}
+
   /* wires on the double ring: where red turns to green or back */
   const seq=[];for(let a=0;a<360;a+=.5)seq.push([a,clsAt(At(a,166))]);
   let last=0,lastA=0;const tr=[];
@@ -1751,22 +1879,17 @@ function autoFind(){
   const phi=(Math.atan2(sy,sx)/(2*Math.PI)*18+18)%18;
   /* which of the 20 positions is 20: a red double, closest to straight up in the picture */
   let best=null,bd=-2;
-  for(let j=0;j<20;j++){const a0=phi+18*j,p=At(a0,170),dx=p[0]-ell.c[0],dy=p[1]-ell.c[1],dot=-dy/Math.hypot(dx,dy);if(dot>bd){bd=dot;best=a0}}
+  /* 20 is always a dark single segment (black between white), so only dark segments can be 20 – this copes with a board hung a little crooked */
+  const segL=a0=>{let s=0,n=0;for(const r of[45,60,75,120,135,150])for(const da of[-4,0,4]){const p=At(a0+da,r),x=Math.round(p[0]),y=Math.round(p[1]);if(x<0||y<0||x>=W||y>=Hh)continue;s+=lum(y*W+x);n++}return n?s/n:128};
+  const sl=[...Array(20)].map((_,j)=>segL(phi+18*j)),dkOK=j=>sl[j]<sl[(j+1)%20]&&sl[j]<sl[(j+19)%20];
+  const nDark=sl.filter((_,j)=>dkOK(j)).length;
+  for(let j=0;j<20;j++){if(nDark>=7&&!dkOK(j))continue;const a0=phi+18*j,p=At(a0,170),dx=p[0]-ell.o[0],dy=p[1]-ell.o[1],dot=-dy/Math.hypot(dx,dy);if(dot>bd){bd=dot;best=a0}}
   if(best==null)return (LV.afDbg='fail10',null);
   /* first guess (ellipse), then refine with every wire + the outer edge (perspective) */
   let src=[],dst=[];
   for(let k=0;k<20;k++){const b=9+18*k;src.push([166*Math.sin(b*Math.PI/180),-166*Math.cos(b*Math.PI/180)]);dst.push(At(b+best,166))}
   let Hb=solveHN(src,dst);if(!Hb)return (LV.afDbg='fail11',null);
-  for(let it=0;it<3;it++){
-    const s2=[],d2=[];
-    /* wires: sample the ring with the current map and see where the colour actually changes */
-    let lk=0,la=0;for(let a=-9;a<=369;a+=.5){const p=ap(Hb,[166*Math.sin(a*Math.PI/180),-166*Math.cos(a*Math.PI/180)]),k=clsAt(p);if(!k)continue;
-      if(lk&&k!==lk){const m=(la+a)/2,b=Math.round((m-9)/18)*18+9;if(Math.abs(m-b)<6){const q=ap(Hb,[166*Math.sin(m*Math.PI/180),-166*Math.cos(m*Math.PI/180)]);s2.push([166*Math.sin(b*Math.PI/180),-166*Math.cos(b*Math.PI/180)]);d2.push(q)}}lk=k;la=a}
-    /* outer edge every 15 degrees: furthest ring pixel along the board radius */
-    const col=p=>{let n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const x=Math.round(p[0])+dx,y=Math.round(p[1])+dy;if(x>=0&&y>=0&&x<W&&y<Hh&&cls[y*W+x])n++}return n>=3};
-    for(let a=0;a<360;a+=15){let far=null;for(let r=150;r<=195;r+=.5){const p=ap(Hb,[r*Math.sin(a*Math.PI/180),-r*Math.cos(a*Math.PI/180)]);if(col(p))far=p}if(far){s2.push([170*Math.sin(a*Math.PI/180),-170*Math.cos(a*Math.PI/180)]);d2.push(far)}}
-    if(s2.length<12)break;const H2=solveHN(s2,d2);if(!H2)break;Hb=H2;
-  }
+  {const r=wireRefine(Hb,C,3);if(r)Hb=r.H}
   const s=LV.vw/TW;
   return CALB.map(p=>{const q=ap(Hb,p);return[q[0]*s,q[1]*s]});
 }
@@ -1783,12 +1906,17 @@ function calibDone(){
 }
 function liveUI(){
   if(!LV)return;
+  if(LV.state==='calib'||LV.helper){const ci=document.querySelector('#live .cin');if(ci&&ci.classList.contains('pip')){ci.classList.remove('pip');requestAnimationFrame(liveDraw)}}
   if(LV.state==='calib')return calibUI();
   if(LV.helper)return helperUI();
   const g=S.g,hd=GAMES[g.type].head(g),r=hd.hint,sc=liveScores(),tot=sc.reduce((a,d)=>a+dval(d),0);
   const h=document.getElementById('lhead'),m=document.getElementById('lmsg'),c=document.getElementById('lctl');if(!h)return;
   h.innerHTML=`${LV.state==='pull'?'Next: ':''}<b>${esc(hd.name)}</b> <span class="n">${esc(String(hd.big))}</span>${r?` <span class="rt">${r.join(' ')}</span>`:''}${hd.info?` <span class="lstat">${hd.info}</span>`:''}`;
   const ended=LV.darts.length&&liveEnded();
+  /* in play the camera shrinks to a box in the corner and the scoreboard takes the screen; tap the box to swap */
+  const cin=h.parentElement,pip=!LV.big&&S.cal&&(LV.state==='watch'||LV.state==='pull'||LV.state==='review'),lg=document.getElementById('lgame');
+  if(cin&&cin.classList.contains('pip')!==!!pip){cin.classList.toggle('pip',!!pip);requestAnimationFrame(liveDraw)}
+  if(lg)lg.innerHTML=pip?(g.type==='cricket'?crBoard(g):g.type==='practice'?prBoard(g):`<div class="board">${g.p.map((q,i)=>pcard(g,q,i)).join('')}</div>`):'';
   const msgs={start:'Starting camera…',error:'Couldn’t start the camera. Allow camera access for this site and try again.',
     needcal:'Line Oche up with your board to start. Keep the phone on a stand so it doesn’t move.',
     watch:!LV.ref?'Hold still… getting a clear look at the board.':LV.cand||LV.mcand?'Dart? Checking…':LV.moved?'Movement… waiting for it to settle.':`Watching. Throw dart ${LV.darts.length+1}.`,
@@ -1801,7 +1929,7 @@ function liveUI(){
   const busy=LV.state==='start'||LV.state==='error';
   const lk=LK&&LK.role==='host'?(LK.status==='linked'?`<p class="lstat on">${LK.pm==='cam'?'Second camera linked':'Phone linked (stats only)'}</p>`:LK.status==='wait'?`<p class="lstat">On the other phone: open Oche → <b>Join a game</b> → enter <b class="code">${LK.code}</b></p>`:LK.status==='error'?`<p class="lstat">Couldn’t link: ${esc(LK.err||'check both phones are online')}</p>`:`<p class="lstat">Connecting…</p>`):'';
   const ac=accStats(linked()?'two':'one');
-  c.innerHTML=chips+lk+(ac.n?`<p class="lstat">Camera so far (${linked()?'two phones':'one phone'}): ${ac.right}/${ac.n} right${ac.missed?` · ${ac.missed} missed`:''}</p>`:'')+
+  c.innerHTML=chips+lk+(S.cal&&LV.state!=='needcal'&&!busy?`<p class="lstat">${LV.big?'Tap the camera to shrink it.':'Tap the camera box to make it bigger.'}</p>`:'')+(ac.n?`<p class="lstat">Camera so far (${linked()?'two phones':'one phone'}): ${ac.right}/${ac.n} right${ac.missed?` · ${ac.missed} missed`:''}</p>`:'')+
     (LV.state==='needcal'?`<button class="ok" data-l="cal">Line up board</button>`:'')+
     (fixable&&showD.length?`<button data-l="fix">Fix ${w==='prev'?'last visit':'visit'} on photo</button>`:'')+
     (LV.state==='watch'&&LV.ref&&!S.g.done?`<button data-l="miss">Missed the board</button>`:'')+
@@ -1853,6 +1981,10 @@ liveEl.addEventListener('click',e=>{
   if(a==='calok'){calibDone();return}
   if(a==='calreset'){LV.calPts=[];LV.calT=[];LV.calSnapped=false;LV.autoMsg='';calibUI();return}
   if(a==='calauto'){calibAuto();return}
+  if(a==='flip'){camFlip();return}
+  if(a==='zoom'){const c=LV.zcap;if(!c)return;const st=Math.max(c.step||.1,(c.max-c.min)>4?.5:.25),z=(LV.zoom||c.min)+(+b.dataset.v)*st;
+    camZoom(z).then(()=>{if(!LV||LV.state!=='calib')return;LV.calPts=[];LV.calT=[];LV.calSnapped=false;LV.autoMsg='Zoomed – finding the board again…';calibUI();clearTimeout(LV.zT);LV.zT=setTimeout(()=>calibAuto(),700)});return}
+  if(a==='big'){if(LV.state==='calib'||LV.state==='needcal'||LV.helper)return;LV.big=!LV.big;liveUI();return}
   if(a==='calrot'){const H0=solveH(CALB,LV.calPts);if(!H0)return;const t=+b.dataset.v*18*Math.PI/180,c=Math.cos(t),s=Math.sin(t);
     LV.calPts=CALB.map(([x,y])=>ap(H0,[x*c-y*s,x*s+y*c]));LV.calT=[];for(let k=0;k<4;k++)calibPatch(k);LV.autoMsg='Rotated one segment. Check 20 (yellow) is on your board’s 20.';calibUI();return}
   if(a==='calcancel'){LV.state=LV.calPrev||'watch';liveUI();return}
