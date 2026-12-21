@@ -926,6 +926,9 @@ function vSettings(){
     <h3 style="margin-top:12px">Collect test data</h3>${seg('dbg',!!c.dbg,[[false,'Off'],[true,'On']])}
     <p class="note" style="margin:8px 0">While on, the live camera saves the before and after pictures for every dart it spots (and anything it ignores), plus your fixes. Export the file and send it to the developer. ${dbgN} saved (up to ${MAXDBG}, about 80 KB each).</p>
     ${dbgN?`<div class="seg"><button data-a="exportDbg">Export test data</button><button data-a="clrDbg">Clear test data</button></div>`:''}
+    <h3 style="margin-top:12px">Developer tool: record the camera</h3>${seg('rec',!!c.rec,[[false,'Off'],[true,'On']])}
+    <p class="note" style="margin:8px 0">While on, the live camera films the board for the whole time it’s open, along with a log of every dart it spotted, ignored or you fixed. Export it and send both files to the developer, who can play the match back through Oche dart by dart. About 10 MB a minute; only the latest recording is kept, on this device.${recMB?` Saved now: ${recMB.toFixed(1)} MB.`:''}</p>
+    ${recMB?`<div class="seg"><button data-a="exportRec">Export recording</button><button data-a="clrRec">Delete recording</button></div>`:''}
     <h3 style="margin-top:12px">Camera accuracy (testing)</h3>${accLine('one','One phone')+accLine('two','Two phones')||'<p class="note" style="margin:0 0 6px">Play a few visits with the live camera and the results show here.</p>'}
     ${(S.acc||[]).length?`<div class="seg"><button data-a="accReset">Reset accuracy</button></div>`:''}`)}`;
 }
@@ -1077,7 +1080,7 @@ function hit([x,y]){
   return{n:s,m,l:(m===3?'T':m===2?'D':'')+s};
 }
 const DB={db:null,
-  open(){if(DB.op)return DB.op;return DB.op=new Promise(res=>{try{const r=indexedDB.open('oche-cam',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('shots'))d.createObjectStore('shots',{keyPath:'id'});if(!d.objectStoreNames.contains('dbg'))d.createObjectStore('dbg',{keyPath:'id'})};r.onsuccess=()=>res(DB.db=r.result);r.onerror=()=>res(null)}catch(e){res(null)}})},
+  open(){if(DB.op)return DB.op;return DB.op=new Promise(res=>{try{const r=indexedDB.open('oche-cam',3);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('rec'))d.createObjectStore('rec',{keyPath:'id'});if(!d.objectStoreNames.contains('shots'))d.createObjectStore('shots',{keyPath:'id'});if(!d.objectStoreNames.contains('dbg'))d.createObjectStore('dbg',{keyPath:'id'})};r.onsuccess=()=>res(DB.db=r.result);r.onerror=()=>res(null)}catch(e){res(null)}})},
   async tx(mode,fn,st='shots'){const d=DB.db||await DB.open();if(!d)return null;return new Promise(res=>{try{const q=fn(d.transaction(st,mode).objectStore(st));q.onsuccess=()=>res(q.result);q.onerror=()=>res(null)}catch(e){res(null)}})},
   put(o){return DB.tx('readwrite',s=>s.put(o))},
   count(){return DB.tx('readonly',s=>s.count())},
@@ -1132,7 +1135,9 @@ function camStart(src,sw,sh){
   camOpen();
 }
 function camOpen(){camEl.hidden=false;document.body.style.overflow='hidden';camUI()}
-function camClose(){camEl.hidden=true;document.body.style.overflow='';cam=null}
+function camClose(){const live=cam&&cam.live;camEl.hidden=true;document.body.style.overflow='';cam=null;
+  /* back from the photo: look at the board afresh, so a dart placed by hand can't be picked up again */
+  if(live&&LV){LV.cand=LV.mcand=null;LV.ref=null;LV.pframe=null;LV.still=0;LV.off=null;LV.moved=false}}
 function camUI(){
   const c=cam,H=camH();let ins,ctrl;
   if(c.step==='cal'){
@@ -1141,7 +1146,7 @@ function camUI(){
     ctrl=`<button data-c="calok" class="ok" ${H&&!mir?'':'disabled'}>Board lines up</button><button data-c="calreset">${!c.live&&!c.fix?'Retake photo':'Start again'}</button><button data-c="cancel">Cancel</button>`;
   }else{
     const ds=camDarts(),tot=ds.reduce((a,d)=>a+(d?dval(d):0),0),nset=ds.filter(Boolean).length;if(c.sel==null||c.sel>=c.max)c.sel=camFree(c);
-    ins=`Pick a dart, then tap where it went into the board. Drag a dot to adjust. If it missed the board or bounced out, tap <b>Dart ${c.sel+1} missed</b>. A dart left blank before a marked one counts as a miss.`;
+    ins=c.missed&&!c.darts[c.missed-1]?`Tap where the <b>tip</b> of the dart the camera missed went into the board (Dart ${c.missed}). Hold and drag to fine-tune – a magnifier shows the spot. Other darts in this visit can be moved too.`:`Pick a dart, then tap where it went into the board. Drag a dot to adjust. If it missed the board or bounced out, tap <b>Dart ${c.sel+1} missed</b>. A dart left blank before a marked one counts as a miss.`;
     ctrl=`<div class="chips slots">${Array.from({length:c.max},(_,i)=>`<button class="chip${c.sel===i?' sel':''}" data-c="sel" data-v="${i}" aria-pressed="${c.sel===i}">Dart ${i+1} · ${ds[i]?ds[i].l:'–'}</button>`).join('')}</div>
     <div class="chips"><button data-c="miss">Dart ${c.sel+1} missed</button>${ds[c.sel]?`<button data-c="rm">Clear dart ${c.sel+1}</button>`:''}</div>
     <div class="tot">${nset} of ${c.max} dart${c.max===1?'':'s'} · <b>${tot}</b>${S.g.type==='x01'&&S.g.mode==='total'&&ds.length<3&&!c.live?' · rest count as misses':''}</div>
@@ -1221,6 +1226,7 @@ camEl.addEventListener('click',e=>{
 function camConfirm(){
   const c=cam;while(c.darts.length&&c.darts[c.darts.length-1].empty)c.darts.pop();c.darts=c.darts.map(d=>d.empty?{miss:true,placed:true,dbgId:d.dbgId}:d);
   const ds=camDarts();
+  if(c.live)recEv('photo saved',{darts:ds.map(d=>d.l),at:c.darts.map(d=>d.x!=null&&!d.miss?[Math.round(d.x),Math.round(d.y)]:null)});
   S.cal=c.cal.map(([x,y])=>[x/c.w,y/c.h]);
   if(S.cfg.savePhotos&&(c.fix||Math.random()<.2))saveShot(c,ds);
   const snap={img:c.img,w:c.w,h:c.h,cal:c.cal.map(p=>p.slice()),darts:c.darts.map(d=>({...d})),max:c.max,id:c.id,live:!!c.live};
@@ -1232,7 +1238,7 @@ function camConfirm(){
       /* a dart the camera never saw, placed on the photo: keep it in the test data too */
       else if(d.placed&&LV)d.dbgId=dbgSave('missed','added on photo',{pts:[],t:d.miss?null:[d.x,d.y],q:0,refImg:LV.refImg},c.img,{keep:true,auto:'none',final:ds[i].l,fixed:true,how:'photo',fixPos:d.miss?null:[d.x,d.y],dartNo:i+1})});
     (c.origCam&&c.origCam.darts||[]).forEach(d=>{if(d.dbgId&&!keep.has(d.dbgId))DBG.update(d.dbgId,{final:'removed',fixed:true,how:'photo'})});}
-  if(c.live&&LV){const nd=c.darts.map(d=>{const o={...d};delete o.placed;delete o.moved;return o});if(!LV.darts.length&&LV.lastV)LV.lastV=nd;else{if(nd.length>LV.darts.length&&!LV.cand&&!LV.mcand&&LV.pframe){LV.ref=LV.pframe.slice();LV.hiPrev=grabHi()}LV.darts=nd}liveSync()}
+  if(c.live&&LV){const nd=c.darts.map(d=>{const o={...d};delete o.placed;delete o.moved;return o});if(!LV.darts.length&&LV.lastV)LV.lastV=nd;else{LV.darts=nd}liveSync()}
 }
 /* Saved training photo: cropped to the board, max 640 px, capped at MAXSHOTS (oldest removed). */
 const MAXSHOTS=300;
@@ -1266,6 +1272,23 @@ function camFix(){
   cam={...L.snap,cal:L.snap.cal.map(p=>p.slice()),darts:L.snap.darts.map(d=>({...d})),step:'darts',fix:true,orig:L.ds,origCam:L.snap};
   camOpen();
 }
+/* "Camera missed a dart": a fresh photo of the board with this visit's darts on it; tap where the missed one went in */
+function liveMissedPhoto(){
+  if(!LV||!LV.video||S.g.done||!S.cal)return;
+  const img=grabFull(),w=LV.vw,h=LV.vh,cal=S.cal.map(([x,y])=>[x*w,y*h]);
+  const map=arr=>arr.map(d=>d.miss||d.out?{miss:true,dbgId:d.dbgId}:{x:d.x,y:d.y,dbgId:d.dbgId,...(d.over?{over:d.over}:{}),...(d.manual?{manual:true}:{})});
+  LV.cand=LV.mcand=null;
+  if(LV.darts.length){
+    if(!camValid()){toast('That visit can’t be changed any more – use Undo');return}
+    const L=lastCam;lastCam=null;for(let i=0;i<L.n;i++)undo();S.toast='';
+    const darts=map(LV.darts),max=Math.max(LV.max0||3,darts.length);
+    cam={img,w,h,cal,darts,max,id:LV.id,live:true,step:'darts',fix:true,orig:L.ds,origCam:L.snap,sel:darts.length<max?darts.length:darts.length-1,missed:darts.length<max?darts.length+1:0};
+  }else{
+    LV.v0=S.undo.length;LV.max0=liveMax();LV.vn=S.g.vn;LV.id=Date.now();LV.lastV=null;
+    cam={img,w,h,cal,darts:[],max:LV.max0,id:LV.id,live:true,step:'darts',fix:true,orig:null,sel:0,missed:1};
+  }
+  LV.frame=img;camOpen();
+}
 addEventListener('resize',()=>{if(cam)camUI();if(LV)liveDraw()});
 
 /* ---------- live camera tracking ----------
@@ -1291,6 +1314,7 @@ async function liveOpen(helper){
     try{LV.wake=await navigator.wakeLock?.request('screen')}catch(e){}
     livePrep();
     liveTick();
+    recStart();
   }catch(e){if(LV){LV.state='error';liveUI()}}
 }
 /* back or front camera, with zoom if the phone allows it */
@@ -1316,8 +1340,9 @@ async function camZoom(z,quiet){
 async function camFlip(){
   if(!LV||!LV.stream)return;const old=S.cfg.face||'environment',nf=old==='user'?'environment':'user';
   S.calBy=S.calBy||{};S.calBy[old]=S.cal;S.cfg.face=nf;S.cfg.zoom=null;S.cal=S.calBy[nf]||null;persist();
-  LV.stream.getTracks().forEach(t=>t.stop());LV.video=null;
+  recStop();LV.stream.getTracks().forEach(t=>t.stop());LV.video=null;
   try{await camAttach(await camStream())}catch(e){LV.state='error';liveUI();return}
+  REC.mr=null;recStart();
   LV.ref=LV.pframe=null;LV.tk=null;LV.still=0;livePrep();
   if(LV.state==='calib'||!S.cal){LV.calPrev=S.cal?'watch':'needcal';LV.state='needcal';calibStart()}else trkInit();
   toast(nf==='user'?'Front camera':'Back camera');
@@ -1325,7 +1350,7 @@ async function camFlip(){
 function liveClose(){
   if(!LV)return;
   if(LV.helper&&LK){LK.pm='stats';linkSend({t:'hello',mode:'stats'});S.scr='join'}
-  clearTimeout(LV.timer);
+  clearTimeout(LV.timer);recStop();
   if(LV.stream)LV.stream.getTracks().forEach(t=>t.stop());
   try{LV.wake?.release()}catch(e){}
   LV=null;liveEl.hidden=true;liveEl.innerHTML='';document.body.style.overflow='';render();
@@ -1341,7 +1366,10 @@ function livePrep(keep){
   if(!Hp||!LV.Hf||!LV.Hi){LV.state='needcal';liveUI();return}
   const mask=new Uint8Array(pw*ph),lim=(R.do*1.2)**2;let n=0;
   for(let y=0;y<ph;y++)for(let x=0;x<pw;x++){const[bx,by]=ap(Hp,[x+.5,y+.5]);if(bx*bx+by*by<lim){mask[y*pw+x]=1;n++}}
-  LV.mask=mask;LV.area=Math.max(1,n/1.44);LV.Hp=Hp;
+  recEv('lineup',{cal:S.cal});
+  LV.mask=mask;LV.area=Math.max(1,n/1.44);LV.Hp=Hp;LV.cam=camPose(solveH(CALB,S.cal.map(([x,y])=>[x*pw,y*ph])),pw,ph);
+  /* where a dart can show: the board, plus room for a dart near the edge whose barrel and flight stick out past it */
+  {const dm=new Uint8Array(pw*ph),lim2=(R.do*1.6)**2;for(let y=0;y<ph;y++)for(let x=0;x<pw;x++){const[bx,by]=ap(Hp,[x+.5,y+.5]);if(bx*bx+by*by<lim2)dm[y*pw+x]=1}LV.dmask=dm}
   {const om=new Uint8Array(pw*ph),lo=(R.do*1.08)**2,hi=(R.do*1.75)**2;for(let y=1;y<ph-1;y++)for(let x=1;x<pw-1;x++){const[bx,by]=ap(Hp,[x+.5,y+.5]),q=bx*bx+by*by;if(q>lo&&q<hi)om[y*pw+x]=1}LV.omask=om}
   if(keep)return;
   LV.ref=null;LV.pframe=null;LV.still=0;LV.moved=false;LV.state='watch';LV.cand=null;
@@ -1416,7 +1444,7 @@ function trkCheck(){
   const mv=Math.max(...newCal.map((p,i)=>Math.hypot(p[0]-oldCal[i][0],p[1]-oldCal[i][1])));
   if(mv<.6)return false;
   const inv=affInv(tk.A),s=TW/LV.vw;
-  for(const d of [...LV.darts,...(LV.lastV||[])]){if(d.miss||d.x==null)continue;const p0=affAp(inv,[d.x*s,d.y*s]),p=affAp(M.A,p0);d.x=p[0]/s;d.y=p[1]/s;d.set=null}
+  for(const d of [...LV.darts,...(LV.lastV||[])]){if(d.miss||d.x==null)continue;const p0=affAp(inv,[d.x*s,d.y*s]),p=affAp(M.A,p0);blobMove(d,p[0]/s,p[1]/s)}
   tk.A=M.A;
   S.cal=newCal.map(([x,y])=>[x/TW,y/LV.th]);clearTimeout(LV.pT);LV.pT=setTimeout(persist,2000);
   livePrep(true);
@@ -1436,8 +1464,8 @@ const thr=()=>Math.max(T_PIX,Math.min(60,Math.round((LV.nz||0)*2.5)));
 function motion(a,b){const m=LV.mask,sh=meanShift(a,b),T=thr(),sl=LV.slack;let c=0;for(let i=0;i<a.length;i++)if(m[i]&&Math.abs(a[i]-b[i]-sh)>T+(sl?sl[i]:0))c++;return c}
 /* camera noise: how much a still picture flickers (98th percentile of frame-to-frame change) */
 function noiseEst(a,b){const m=LV.mask,sh=meanShift(a,b),h=new Uint32Array(256);let n=0;for(let i=0;i<a.length;i+=5)if(m[i]){h[Math.min(255,Math.abs(a[i]-b[i]-sh)|0)]++;n++}let k=0,c=0;for(;k<256;k++){c+=h[k];if(c>=n*.98)break}LV.nz=LV.nz==null?k:LV.nz*.85+k*.15}
-function changed(g,ref){
-  const{pw,ph,mask}=LV,sh=meanShift(g,ref),b=new Uint8Array(pw*ph),T=thr();
+function changed(g,ref,mask=LV.mask){
+  const{pw,ph}=LV,sh=meanShift(g,ref),b=new Uint8Array(pw*ph),T=thr();
   const sl=LV.slack;for(let i=0;i<b.length;i++)if(mask[i]&&Math.abs(g[i]-ref[i]-sh)>T+(sl?sl[i]:0))b[i]=1;let big=0;
   const seen=new Uint8Array(pw*ph),pts=[],st=[];
   for(let i=0;i<b.length;i++){
@@ -1467,6 +1495,83 @@ function tipOf(pts){
   /* only swap ends when it's unclear which end is thinner */
   if(!onB(tip)&&onB(other)&&Math.min(a.w,b.w)>Math.max(a.w,b.w)*.75)tip=other;
   return tip;
+}
+/* ---------- which way a dart points ----------
+   The line-up tells us where the phone is relative to the board, and so which way a dart sticking out of the board
+   points in the picture. From a phone below and to one side a dart is a long thin streak, and where it crosses board
+   colours like its own it breaks into pieces. Knowing its direction lets the pieces be joined up into one dart, and
+   tells which end is the tip (the end at the board) and which is the flight, so a flight hanging over the edge of the
+   board isn't read as the point. */
+function camPose(Hb,pw,ph){
+  if(!Hb)return null;const cx=pw/2,cy=ph/2;
+  const a=[Hb[0]-cx*Hb[6],Hb[3]-cy*Hb[6],Hb[6]],b=[Hb[1]-cx*Hb[7],Hb[4]-cy*Hb[7],Hb[7]],c=[Hb[2]-cx*Hb[8],Hb[5]-cy*Hb[8],Hb[8]];
+  const f2=-(a[0]*b[0]+a[1]*b[1])/(a[2]*b[2]);if(!(f2>0)||!isFinite(f2))return null;
+  const f=Math.sqrt(f2);if(f<pw*.3||f>pw*8)return null;
+  const A=[a[0]/f,a[1]/f,a[2]],B=[b[0]/f,b[1]/f,b[2]],C=[c[0]/f,c[1]/f,c[2]],la=Math.hypot(...A),lb=Math.hypot(...B),lt=Math.sqrt(la*lb);
+  let r1=A.map(v=>v/la),r2=B.map(v=>v/lb),t=C.map(v=>v/lt);
+  if(t[2]<0){r1=r1.map(v=>-v);r2=r2.map(v=>-v);t=t.map(v=>-v)}
+  const r3=[r1[1]*r2[2]-r1[2]*r2[1],r1[2]*r2[0]-r1[0]*r2[2],r1[0]*r2[1]-r1[1]*r2[0]];
+  const cz=-(r3[0]*t[0]+r3[1]*t[1]+r3[2]*t[2]); // the phone's side of the board
+  return{f,cx,cy,r1,r2,r3,t,s:cz<0?-1:1};
+}
+/* direction in the small picture from a dart's tip towards its flight, for a dart going in at (px,py) */
+function dartDir(px,py){
+  const c=LV.cam;if(!c||!LV.Hp)return null;const[bx,by]=ap(LV.Hp,[px,py]);
+  const pr=Z=>{const P=[0,1,2].map(k=>bx*c.r1[k]+by*c.r2[k]+Z*c.s*c.r3[k]+c.t[k]);return P[2]>1e-6?[c.f*P[0]/P[2]+c.cx,c.f*P[1]/P[2]+c.cy]:null};
+  const p0=pr(0),p1=pr(40);if(!p0||!p1)return null;
+  const dx=p1[0]-p0[0],dy=p1[1]-p0[1],L=Math.hypot(dx,dy);
+  return L>1.5?[dx/L,dy/L,L]:null; // phone straight in front: darts point at the lens, no useful direction
+}
+/* the dart among the changed pixels: pieces joined along the dart's direction (gaps of up to ~16 px along it, 4 px across) */
+function dartShape(pts){
+  const pw=LV.pw,n=pts.length,M=LV.mask;let nIn=0,mx=0,my=0;
+  for(const j of pts)if(M[j]){nIn++;mx+=j%pw;my+=(j/pw|0)}if(nIn<6)return null;mx=mx/nIn+.5;my=my/nIn+.5;
+  const u=dartDir(mx,my);if(!u)return null;
+  const vx=-u[1],vy=u[0],G=4,SQ=4,T=new Float32Array(n),V=new Float32Array(n),par=new Int32Array(n);
+  for(let i=0;i<n;i++){const x=pts[i]%pw+.5,y=(pts[i]/pw|0)+.5;T[i]=x*u[0]+y*u[1];V[i]=x*vx+y*vy;par[i]=i}
+  const fd=i=>{while(par[i]!==i){par[i]=par[par[i]];i=par[i]}return i};
+  const grid=new Map(),key=(a,b)=>a*65536+b;
+  for(let i=0;i<n;i++){const k=key(Math.floor(T[i]/SQ/G),Math.floor(V[i]/G));let L=grid.get(k);if(!L)grid.set(k,L=[]);L.push(i)}
+  for(let i=0;i<n;i++){const gx=Math.floor(T[i]/SQ/G),gy=Math.floor(V[i]/G);
+    for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const L=grid.get(key(gx+a,gy+b));if(!L)continue;
+      for(const j of L){if(j<=i)continue;const dt=(T[j]-T[i])/SQ,ds=V[j]-V[i];if(dt*dt+ds*ds<=G*G){const ri=fd(i),rj=fd(j);if(ri!==rj)par[ri]=rj}}}}
+  const cnt=new Map();let best=-1,bc=0;for(let i=0;i<n;i++){if(!M[pts[i]])continue;const r=fd(i),c=(cnt.get(r)||0)+1;cnt.set(r,c);if(c>bc){bc=c;best=r}}
+  const sel=[],idx=[];let t0=1e9,t1=-1e9,s1=0,s2=0;
+  for(let i=0;i<n;i++)if(fd(i)===best){sel.push(pts[i]);idx.push(i);if(T[i]<t0)t0=T[i];if(T[i]>t1)t1=T[i];s1+=V[i];s2+=V[i]*V[i]}
+  const m=sel.length,ext=t1-t0,wid=Math.sqrt(Math.max(0,s2/m-(s1/m)**2)),frac=bc/nIn;
+  /* the tip: the end of the dart nearest the board */
+  let es=0,ec=0;const lim=t0+Math.max(2,ext*.1);for(const i of idx)if(T[i]<=lim){es+=V[i];ec++}
+  const s=es/ec,tx=t0*u[0]+s*vx,ty=t0*u[1]+s*vy;
+  const rb=Math.sqrt(LV.area/Math.PI),A=LV.area;
+  const why=frac<.6?'scattered':wid>Math.max(4,rb*.1)?'too wide':(ext<8&&nIn>A*.004&&u[2]>=10)?'not dart-shaped':'';
+  sel.big=m;
+  return{ok:!why,why,sel,frac,ext,wid,u,tip:[tx*LV.vw/pw,ty*LV.vh/LV.ph],q:Math.min(1,frac*Math.min(1,.4+ext/20))};
+}
+/* the board shifted under the camera: move a scored dart's outline with it so it can still be recognised */
+function blobMove(d,nx,ny){
+  const pw=LV.pw,ph=LV.ph,k=pw/LV.vw,dx=Math.round((nx-d.x)*k),dy=Math.round((ny-d.y)*k);d.x=nx;d.y=ny;
+  if(!d.blob){d.set=null;return}
+  if(dx||dy){const nb=[];for(const j of d.blob){const x=j%pw+dx,y=(j/pw|0)+dy;if(x>=0&&y>=0&&x<pw&&y<ph)nb.push(y*pw+x)}d.blob=nb;d.pre=null}
+  d.set=new Set(d.blob);
+}
+/* how many scored darts this change covers (darts being pulled out, or a hand over them) */
+function dartsCovered(pts,fr){
+  const S2=new Set(pts);let k=0;
+  for(const d of LV.darts){if(d.miss||d.out||!d.blob||!d.blob.length)continue;let c=0;for(const j of d.blob)if(S2.has(j))c++;if(c>=d.blob.length*fr)k++}
+  return k;
+}
+/* after the board was found again in a new place: the old reference picture moved to match the new view */
+function refAfterMove(ref,oc){
+  const{pw,ph}=LV,Ho=solveH(CALB,oc.map(([x,y])=>[x*pw,y*ph])),Hn=LV.Hp;if(!Ho||!Hn||!ref)return null;
+  const o=new Uint8Array(pw*ph),raw=LV.raw;
+  for(let y=0;y<ph;y++)for(let x=0;x<pw;x++){const k=y*pw+x,[sx,sy]=ap(Ho,ap(Hn,[x+.5,y+.5])),X=sx-.5,Y=sy-.5,x0=Math.floor(X),y0=Math.floor(Y);
+    if(!(x0>=0&&y0>=0&&x0<pw-1&&y0<ph-1)){o[k]=raw?raw[k]:ref[k];continue}
+    const fx=X-x0,fy=Y-y0,i=y0*pw+x0;o[k]=(ref[i]*(1-fx)+ref[i+1]*fx)*(1-fy)+(ref[i+pw]*(1-fx)+ref[i+pw+1]*fx)*fy}
+  return o;
+}
+function hiAfterMove(hp,oc){
+  if(!hp)return null;const{pw,ph}=LV,Ho=solveH(CALB,oc.map(([x,y])=>[x*pw,y*ph])),Hn=solveH(CALB,S.cal.map(([x,y])=>[x*pw,y*ph]));if(!Ho||!Hn)return null;
+  const a=ap(Ho,[0,0]),b=ap(Hn,[0,0]);return{...hp,off:[hp.off[0]-(b[0]-a[0]),hp.off[1]-(b[1]-a[1])]};
 }
 /* ---------- camera wobble ----------
    A phone on a stand sways a few pixels when a dart hits or someone walks past. Each picture is lined up with the
@@ -1507,7 +1612,7 @@ function shiftImg(a,t,ref){
 function liveTick(){
   if(!LV)return;
   if(LV.video&&LV.state==='calib'&&LV.calPts&&LV.calPts.length&&(LV.tick=(LV.tick||0)+1)%2===0){calibFollow();if(LV.tick%8===0)calibWire()}
-  if(LV.video&&(LV.state==='watch'||LV.state==='pull'||LV.state==='review')){
+  if(LV.video&&!cam&&(LV.state==='watch'||LV.state==='pull'||LV.state==='review')){
     const raw=grab();let g=raw;LV.raw=raw;
     /* line this picture up with the reference so wobble doesn't look like movement */
     LV.slack=null;if(LV.ref){const t=regShift(raw,LV.ref,LV.off);if(t){if(Math.hypot(t[0],t[1])>.15){g=shiftImg(raw,t,LV.ref);LV.slack=slackFor(LV.ref)}const o=LV.off||[0,0];LV.off=t;if(Math.hypot(t[0]-o[0],t[1]-o[1])>.3)liveDraw()}else LV.off=null}else LV.off=null;
@@ -1528,42 +1633,61 @@ function liveTick(){
   }
   LV.timer=setTimeout(liveTick,130);
 }
-function liveStable(g){
+function liveStable(g,again){
   if(!LV.ref){LV.ref=g;LV.moved=false;LV.hiPrev=grabHi();liveUI();return}
-  if(!LV.moved)return;
-  LV.moved=false;
-  if(LV.cand)liveConfirm(g,true);
-  let pts=changed(g,LV.ref),n=pts.length;const A=LV.area;
+  if(!again){if(!LV.moved)return;LV.moved=false;if(LV.cand)liveConfirm(g,true)}
+  /* changes on the board decide what happened; changes just off it only help to make up a dart's shape */
+  let pts=changed(g,LV.ref,LV.dmask),n=0;const A=LV.area,M=LV.mask;for(const j of pts)if(M[j])n++;
   if(n<A*.0012){
+    if(again)LV.ref=g;
     if(!LV.cand)LV.hiPrev=grabHi();
     if(!LV.helper&&LV.state==='watch'&&!S.g.done&&LV.omask){
       const op=changedIn(g,LV.ref,LV.omask);
-      if(op.length>=A*.0015&&op.length<=A*.10&&op.big>=op.length*.45){LV.mcand={set:new Set(op),n:op.length,ref:LV.ref};liveUI();return}
+      if(op.length>=A*.0015&&op.length<=A*.10&&op.big>=op.length*.45){LV.mcand={set:new Set(op),n:op.length,ref:LV.ref,pts:op,t:null,q:0,refImg:LV.refImg};liveUI();return}
       const b=LV.lastBurst;LV.lastBurst=null;
       if(S.cfg.bounce&&b&&b.dur>=60&&b.dur<=900&&b.max<A*.04&&LV.darts.length<liveMax()){liveDart({miss:true,auto:true,flag:true});toast('Bounce-out? Counted as a miss – tap it to change');return}
     }
     liveUI();return}
   LV.lastBurst=null;
-  /* the phone moved? re-find the board before reading anything */
-  if(n>A*.01&&((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack(true)))){LV.ref=LV.raw||g;LV.off=null;LV.hiPrev=grabHi();LV.dispT=null;liveUI();return}
+  const sh=n<=A*.08?dartShape(pts):null;
+  /* the phone moved? re-find the board. A dart landing shakes the phone too, so the old picture is moved to match
+     the new view and the dart is looked for again, rather than being lost with the old picture. */
+  if(!again&&n>A*.01&&!(sh&&sh.ok)){
+    const oc=S.cal.map(p=>p.slice());
+    if((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack(true))){
+      LV.dispT=null;const w=LV.raw?refAfterMove(LV.ref,oc):null;
+      if(w){LV.ref=w;LV.hiPrev=hiAfterMove(LV.hiPrev,oc);
+        /* tidy up what's left of the move with the usual fine shift */
+        const t=regShift(LV.raw,w,null);let g2=LV.raw;LV.off=null;LV.slack=slackFor(w);
+        if(t&&Math.hypot(t[0],t[1])>.15){g2=shiftImg(LV.raw,t,w);LV.off=t;if(LV.hiPrev)LV.hiPrev={...LV.hiPrev}}
+        return liveStable(g2,true)}
+      LV.ref=LV.raw||g;LV.off=null;LV.hiPrev=grabHi();liveUI();return}
+  }
   const k=fellOut(g,pts);
   if(k>=0){
     if(LV.helper){LV.darts[k].out=true;linkSend({t:'out',b:ap(LV.Hf,[LV.darts[k].x,LV.darts[k].y])})}else liveOut(k);
     LV.ref=g;liveUI();return}
   if(LV.state==='pull'){LV.ref=g;LV.lastV=LV.darts;LV.darts=[];LV.state='watch';liveUI();return}
-  if(n<=A*.08&&(LV.helper||!S.g.done)){
-    /* does it look like a dart? one main shape, on the board, a bit elongated unless tiny */
-    const t=tipOf(pts),[bx,by]=ap(LV.Hf,t),q=LV.lastQ;
-    if(Math.hypot(bx,by)>R.do+4&&pts.big>=n*.45&&LV.state==='watch'&&!LV.helper&&!S.g.done){LV.mcand={set:new Set(pts),n,ref:LV.ref,board:true};liveUI();return}
-    if(pts.big<n*.45||Math.hypot(bx,by)>R.do+4||(q<.18&&n>A*.004)){LV.rej=(LV.rej||0)+1;
-      dbgSave('rejected',pts.big<n*.45?'scattered':Math.hypot(bx,by)>R.do+4?'off board':'not dart-shaped',{pts,t,q,refImg:LV.refImg},grabFull());
+  /* darts being pulled out before the visit is over */
+  const pulled=LV.darts.length&&dartsCovered(pts,.8)>=Math.min(2,LV.darts.filter(d=>!d.miss&&!d.out&&d.blob).length||9);
+  if(n<=A*.08&&!pulled&&(LV.helper||!S.g.done)){
+    /* does it look like a dart? its pieces lined up the way darts point, on the board */
+    let t,q,dp=pts,why;
+    if(sh){t=sh.tip;q=sh.q;dp=sh.sel;why=sh.why}
+    else{const pm=changed(g,LV.ref);dp=pm;t=tipOf(pm);q=LV.lastQ;why=pm.big<pm.length*.45?'scattered':(q<.18&&pm.length>A*.004)?'not dart-shaped':''}
+    const[bx,by]=ap(LV.Hf,t),off=Math.hypot(bx,by)>R.do+4;
+    if(off&&!why&&LV.state==='watch'&&!LV.helper&&!S.g.done){LV.mcand={set:new Set(dp),n:dp.length,ref:LV.ref,board:true,pts:dp,t,q,refImg:LV.refImg};liveUI();return}
+    if(why||off){LV.rej=(LV.rej||0)+1;
+      dbgSave('rejected',why||'off board',{pts,t,q,refImg:LV.refImg},grabFull());
       LV.ref=g;liveUI();return}
     /* wait half a second: shadows and flicker go away, a dart stays */
-    LV.cand={pts,set:new Set(pts),t,q,ref:LV.ref,refImg:LV.refImg};liveUI();return}
-  else{ // something big changed: darts pulled out (or the light changed)
-    if(!LV.helper){if(PEND)fuseNow();if(LV.darts.length)liveFinish()}
-    LV.ref=g;LV.hiPrev=grabHi();if(LV.darts.length)LV.lastV=LV.darts;LV.darts=[];LV.state='watch';
-  }
+    LV.cand={pts:dp,set:new Set(dp),t,q,ax:sh?sh.u:null,ref:LV.ref,refImg:LV.refImg};liveUI();return}
+  if(!pulled&&LV.darts.length&&!S.g.done&&!dartsCovered(pts,.6)){
+    /* a big change that leaves the darts alone (the phone knocked, the light changed): carry on with the visit */
+    LV.ref=LV.raw||g;LV.off=null;LV.hiPrev=grabHi();liveUI();return}
+  // darts pulled out (or the light changed)
+  if(!LV.helper){if(PEND)fuseNow();if(LV.darts.length)liveFinish()}
+  LV.ref=g;LV.hiPrev=grabHi();if(LV.darts.length)LV.lastV=LV.darts;LV.darts=[];LV.state='watch';
   liveUI();
 }
 /* ---------- the dart's point ----------
@@ -1588,21 +1712,39 @@ function extendTip(A,B,W,Hh,tip,ax,maxL,offA,offB){
 }
 function pointTip(c,hiNow){
   const hp=LV.hiPrev;if(!hp||!hiNow||hp.W!==hiNow.W||!c.pts||c.pts.length<8||!LV.Hf||!LV.Hi)return c.t;
-  const pw=LV.pw,k=LV.vw/pw;let mx=0,my=0;for(const j of c.pts){mx+=j%pw;my+=(j/pw|0)}mx/=c.pts.length;my/=c.pts.length;
-  let sxx=0,syy=0,sxy=0;for(const j of c.pts){const x=j%pw-mx,y=(j/pw|0)-my;sxx+=x*x;syy+=y*y;sxy+=x*y}
-  const th=.5*Math.atan2(2*sxy,sxx-syy);let ax=[Math.cos(th),Math.sin(th)];
-  const cx=(mx+.5)*k,cy=(my+.5)*k;if((c.t[0]-cx)*ax[0]+(c.t[1]-cy)*ax[1]<0)ax=[-ax[0],-ax[1]];
-  let t0=1e9,t1=-1e9;for(const j of c.pts){const t=(j%pw-mx)*ax[0]+((j/pw|0)-my)*ax[1];if(t<t0)t0=t;if(t>t1)t1=t}
+  const pw=LV.pw,k=LV.vw/pw,P=c.pts.map(j=>[j%pw+.5,(j/pw|0)+.5]);
+  const pca=Q=>{let mx=0,my=0;for(const[x,y]of Q){mx+=x;my+=y}mx/=Q.length;my/=Q.length;let sxx=0,syy=0,sxy=0;for(const[x,y]of Q){sxx+=(x-mx)**2;syy+=(y-my)**2;sxy+=(x-mx)*(y-my)}const th=.5*Math.atan2(2*sxy,sxx-syy);return{m:[mx,my],a:[Math.cos(th),Math.sin(th)]}};
+  const all=pca(P),cx=all.m[0],cy=all.m[1];
+  /* which way is the tip: from the camera's view of the board if we know it, else from the end already picked */
+  const want=c.ax?[-c.ax[0],-c.ax[1]]:[c.t[0]/k-cx,c.t[1]/k-cy];
+  const orient=a=>a[0]*want[0]+a[1]*want[1]<0?[-a[0],-a[1]]:a;
+  const axes=[orient(all.a)];
+  if(c.ax){axes.push(want);const pr=P.map(p=>(p[0]-cx)*want[0]+(p[1]-cy)*want[1]),md=pr.slice().sort((a,b)=>a-b)[pr.length>>1],half=P.filter((p,i)=>pr[i]>=md);if(half.length>=5)axes.push(orient(pca(half).a))}
+  let t0=1e9,t1=-1e9;for(const[x,y]of P){const t=(x-cx)*axes[0][0]+(y-cy)*axes[0][1];if(t<t0)t0=t;if(t>t1)t1=t}
   /* at most ~26 mm of point, measured on the board near the tip */
   const b=ap(LV.Hf,c.t),q0=ap(LV.Hi,b);let ppm=0;for(let a=0;a<6;a++){const p=ap(LV.Hi,[b[0]+5*Math.cos(a),b[1]+5*Math.sin(a)]);ppm=Math.max(ppm,Math.hypot(p[0]-q0[0],p[1]-q0[1])/5)}
   const hs=hiNow.W/LV.vw,blobL=(t1-t0)*k;
-  const maxL=Math.min(Math.max(25*LV.vw/1280,.6*blobL),26*ppm)*hs,sk=hiNow.W/pw;
-  const s=extendTip(hiNow.d,hp.d,hiNow.W,hiNow.Hh,[c.t[0]*hs,c.t[1]*hs],ax,maxL,[hiNow.off[0]*sk,hiNow.off[1]*sk],[hp.off[0]*sk,hp.off[1]*sk]);
-  return s>0?[c.t[0]+ax[0]*s/hs,c.t[1]+ax[1]*s/hs]:c.t;
+  let maxL=Math.min(Math.max(25*LV.vw/1280,.6*blobL),26*ppm)*hs;const sk=hiNow.W/pw;
+  if(c.ax&&c.ax[2])maxL=Math.min(maxL,c.ax[2]*k*hs*.75); /* no more than ~30 mm of point along the dart */
+  const oA=[hiNow.off[0]*sk,hiNow.off[1]*sk],oB=[hp.off[0]*sk,hp.off[1]*sk];
+  /* follow the thin steel point on from the end of the dart's shape, along each likely line of the dart; keep the longest */
+  let best=null,bs=0;
+  for(const ax of axes){
+    let st;
+    if(!c.ax)st=c.t;
+    else{let tm=-1e9;for(const[x,y]of P){const t=(x-cx)*ax[0]+(y-cy)*ax[1];if(t>tm)tm=t}
+      const nx=-ax[1],ny=ax[0];let ss=0,sc=0;for(const[x,y]of P){const t=(x-cx)*ax[0]+(y-cy)*ax[1];if(t>=tm-2){ss+=(x-cx)*nx+(y-cy)*ny;sc++}}
+      st=[(cx+ax[0]*tm+nx*ss/sc)*k,(cy+ax[1]*tm+ny*ss/sc)*k];
+      if(ax===axes[0]&&!best)best=st}
+    const s=extendTip(hiNow.d,hp.d,hiNow.W,hiNow.Hh,[st[0]*hs,st[1]*hs],ax,maxL,oA,oB);
+    if(s>bs){bs=s;best=[st[0]+ax[0]*s/hs,st[1]+ax[1]*s/hs]}
+    if(!c.ax)break;
+  }
+  return bs>0?best:c.t;
 }
 function liveConfirm(g,early){
   const c=LV.cand;LV.cand=null;if(!c)return;
-  const pts=changed(g,c.ref);let ov=0;for(const j of pts)if(c.set.has(j))ov++;
+  const pts=changed(g,c.ref,LV.dmask);let ov=0;for(const j of pts)if(c.set.has(j))ov++;
   if(ov<c.pts.length*.6){LV.rej=(LV.rej||0)+1;dbgSave('rejected','vanished',c,grabFull());if(!early)LV.ref=g;liveUI();return}
   const hiNow=grabHi();try{c.t0=c.t;c.t=pointTip(c,hiNow)}catch(e){}if(hiNow)LV.hiPrev=hiNow;
   const pos={x:c.t[0],y:c.t[1],blob:c.pts,set:c.set,pre:c.ref,dbgId:dbgSave('dart','',c,grabFull())};
@@ -1623,14 +1765,15 @@ function changedIn(g,ref,m){
 }
 function liveMissConfirm(g){
   const c=LV.mcand;LV.mcand=null;if(!c||S.g.done)return;
-  const op=c.board?changed(g,c.ref):changedIn(g,c.ref,LV.omask);let ov=0;for(const j of op)if(c.set.has(j))ov++;
+  const op=c.board?changed(g,c.ref,LV.dmask):changedIn(g,c.ref,LV.omask);let ov=0;for(const j of op)if(c.set.has(j))ov++;
   if(ov<c.n*.6){LV.ref=g;liveUI();return}
-  LV.ref=g;liveDart({miss:true,auto:true});toast('Missed the board – counted as a miss');
+  const id=c.pts?dbgSave('dart',c.board?'tip off the board':'in the surround',{pts:c.pts,t:c.t,q:c.q,refImg:c.refImg},grabFull(),{auto:'Miss',final:'Miss'}):null;
+  LV.ref=g;liveDart({miss:true,auto:true,dbgId:id});toast('Missed the board – counted as a miss');
 }
 /* A dart fell out if the change sits on one scored dart and that spot now looks like it did before the dart landed. */
 function fellOut(g,pts){
   for(let k=LV.darts.length-1;k>=0;k--){
-    const d=LV.darts[k];if(d.miss||d.out||d.fell||!d.set)continue;
+    const d=LV.darts[k];if(d.miss||d.out||d.fell||!d.set||!d.pre)continue;
     let inB=0;for(const j of pts)if(d.set.has(j))inB++;
     if(inB<pts.length*.5)continue;
     let back=0;for(const j of d.blob)if(Math.abs(g[j]-d.pre[j])<=T_PIX)back++;
@@ -1663,7 +1806,9 @@ function liveAddMissed(n,m){
   else{const r=n===50?0:n===25?11:m===3?101.8:m===2?165:135,a=n>=25?0:SEG.indexOf(n)*18*Math.PI/180,p=LV.Hi?ap(LV.Hi,[r*Math.sin(a),-r*Math.cos(a)]):[null,null];
     pos={x:p[0],y:p[1],over:{n,m,l},manual:true}}
   {const id=dbgSave('missed','added by hand',{pts:[],t:null,q:0,refImg:LV.refImg},grabFull(),{keep:true,auto:'none',final:l,fixed:true,how:'added',dartNo:LV.darts.length+1});if(id)pos.dbgId=id}
-  if(!LV.cand&&!LV.mcand&&LV.pframe){LV.ref=LV.pframe.slice();LV.hiPrev=grabHi()}
+  /* the dart is on the board now: forget anything the camera was still checking, so it can't be counted a second time */
+  LV.cand=null;LV.mcand=null;
+  if(LV.pframe){LV.ref=LV.pframe.slice();LV.off=null;LV.hiPrev=grabHi()}
   liveDart(pos);toast(`Added ${l} – counted as a dart the camera missed`);
 }
 /* Score one dart straight away. Remembers the visit so Fix can undo and redo it. */
@@ -1673,6 +1818,7 @@ function liveDart(pos){
   LV.darts.push(pos);
   if(!pos.miss)LV.frame=grabFull();
   const d=pos.miss?{n:0,m:1,l:'Miss'}:pos.over?pos.over:hit(ap(LV.Hf,[pos.x,pos.y]));
+  recEv('scored',{l:d.l,dart:LV.darts.length,auto:!!pos.auto,manual:!!pos.manual,at:pos.x!=null?[Math.round(pos.x),Math.round(pos.y)]:null});
   if(pos.manual){if(!pos.miss)accMissed(LV.id,d.l)}else if(!pos.miss)accAdd(LV.id,d.l);
   dart(d.n,d.m);
   liveMark();render();liveSync();
@@ -1685,6 +1831,7 @@ function liveMark(arr=LV.darts){
 const liveEnded=()=>!LV.darts.length||S.g.done||S.g.vn!==LV.vn;
 function liveSync(){if(!LV)return;if(LV.state==='watch'||LV.state==='pull')LV.state=LV.darts.length&&liveEnded()?'pull':'watch';liveUI()}
 function liveFinish(){ // visit cut short (darts pulled early): the rest count as misses
+  recEv('pulled early',{darts:LV.darts.length});
   while(LV.darts.length&&!liveEnded()){LV.darts.push({miss:true});dart(0,1)}
   liveMark();render();
 }
@@ -1809,7 +1956,7 @@ function wireTrack(force){
   LV.wtPend=null;LV.dispT=null;
   const ds=[...LV.darts,...(LV.lastV||[])].filter(d=>!d.miss&&d.x!=null).map(d=>[d,ap(LV.Hf,[d.x,d.y])]);
   S.cal=nc.map(([x,y])=>[x/W,y/Hh]);clearTimeout(LV.pT);LV.pT=setTimeout(persist,2000);
-  livePrep(true);for(const[d,b]of ds){const p=ap(LV.Hi,b);d.x=p[0];d.y=p[1];d.set=null}
+  livePrep(true);for(const[d,b]of ds){const p=ap(LV.Hi,b);blobMove(d,p[0],p[1])}
   trkInit();LV.moves=(LV.moves||0)+1;return true;
 }
 /* while the camera is moving: move the drawn lines with the wires straight away (scoring catches up once it's still) */
@@ -2189,7 +2336,7 @@ function liveUI(){
     needcal:'Line Oche up with your board to start. Keep the phone on a stand so it doesn’t move.',
     watch:!LV.ref?'Hold still… getting a clear look at the board.':LV.cand||LV.mcand?'Dart? Checking…':LV.moved?'Movement… waiting for it to settle.':`Watching. Throw dart ${LV.darts.length+1}.`,
     pull:'Visit scored. Pull your darts out – Oche resets when the board is clear.'};
-  m.textContent=(S.g.done?'Game shot! Close the camera to see the match stats.':(msgs[LV.state]||''))+(S.cfg.dbg?' · Recording test data':'');
+  m.textContent=(S.g.done?'Game shot! Close the camera to see the match stats.':(msgs[LV.state]||''))+(S.cfg.dbg?' · Recording test data':'')+(REC.mr?' · ● Recording video':'');
   const fixable=camValid(),w=LV.darts.length?'cur':(fixable&&LV.lastV&&LV.lastV.length?'prev':null);
   const arr=w==='cur'?LV.darts:w==='prev'?LV.lastV:[],ss=liveScores(arr),st=ss.reduce((a,d)=>a+dval(d),0);
   const chips=arr.length?`<div class="chips">${w==='prev'?'<span class="lab">Last visit</span>':''}${ss.map((d,i)=>`<button class="chip${arr[i].flag?' flag':''}" data-l="pick" data-w="${w}" data-v="${i}" aria-label="Change ${d.l}">${d.l}</button>`).join('')}<span class="chip ctot">= ${st}</span></div>${fixable?'<p class="lstat">Tap a dart to change it.</p>':''}`:'';
@@ -2200,7 +2347,7 @@ function liveUI(){
   c.innerHTML=chips+lk+(S.cal&&LV.state!=='needcal'&&!busy?`<p class="lstat">${LV.big?'Tap the camera to shrink it.':'Tap the camera box to make it bigger.'}</p>`:'')+(ac.n?`<p class="lstat">Camera so far (${linked()?'two phones':'one phone'}): ${ac.right}/${ac.n} right${ac.missed?` · ${ac.missed} missed`:''}</p>`:'')+
     (LV.state==='needcal'?`<button class="ok" data-l="cal">Line up board</button>`:'')+
     (fixable&&showD.length?`<button data-l="fix">Fix ${w==='prev'?'last visit':'visit'} on photo</button>`:'')+
-    (LV.state==='watch'&&LV.ref&&!S.g.done&&LV.darts.length<liveMax()?`<button data-l="add">Camera missed a dart</button>`:'')+
+    ((LV.state==='watch'||LV.state==='pull')&&LV.video&&!S.g.done?`<button data-l="add">Camera missed a dart</button>`:'')+
     (LV.state==='watch'&&LV.ref&&!S.g.done?`<button data-l="miss">Missed the board</button>`:'')+
     (LV.state==='pull'?`<button data-l="clear">Board’s clear</button>`:'')+
     (!busy&&LV.state!=='needcal'?`<button data-l="cal">Re-line up board</button>`:'')+
@@ -2243,7 +2390,7 @@ liveEl.addEventListener('click',e=>{
   if(a==='pick'){LV.pick={w:b.dataset.w,i:+b.dataset.v,mod:1};liveUI();return}
   if(a==='pm'){LV.pick.mod=LV.pick.mod===+b.dataset.v?1:+b.dataset.v;liveUI();return}
   if(a==='pn'){const p=LV.pick;LV.pick=null;if(p.add)liveAddMissed(+b.dataset.v,p.mod);else liveSet(p.w,p.i,+b.dataset.v,p.mod);liveUI();return}
-  if(a==='add'){if(!S.g.done&&LV.darts.length<liveMax()){LV.pick={add:true,mod:1};liveUI()}return}
+  if(a==='add'){LV.pick=null;liveMissedPhoto();return}
   if(a==='pcancel'){LV.pick=null;liveUI();return}
   if(a==='close'){liveClose();return}
   if(a==='link'){linkHost();return}
@@ -2413,14 +2560,47 @@ const DBG={
   count:()=>DB.tx('readonly',s=>s.count(),'dbg'),
   clear:()=>DB.tx('readwrite',s=>s.clear(),'dbg'),
   all:()=>DB.tx('readonly',s=>s.getAll(),'dbg'),
-  async update(id,patch){const o=await DBG.get(id);if(o){await DBG.put({...o,...patch,fixedAt:Date.now()})}},
+  async update(id,patch){recEv('fixed',{id,...patch});const o=await DBG.get(id);if(o){await DBG.put({...o,...patch,fixedAt:Date.now()})}},
   async trim(){const n=await DBG.count();if(!n||n<=MAXDBG)return;let left=n-MAXDBG;await DB.tx('readwrite',s=>{const q=s.openCursor();q.addEventListener('success',()=>{const c=q.result;if(c&&left>0){c.delete();left--;c.continue()}});return q},'dbg')}
 };
+/* ---------- developer tool: film the camera ----------
+   Records the live camera's own picture (not the screen) in 5-second pieces straight into storage, so a long match
+   or a crash loses nothing, plus a timed log of what the camera decided. Only the latest recording is kept. */
+const REC={mr:null,sid:0,seq:0,t0:0,ev:[],type:''};let recMB=0;
+function recEv(type,o){if(!REC.mr)return;REC.ev.push({t:Math.round(performance.now()-REC.t0),type,...o});if(REC.ev.length%10===0)recSaveEv()}
+function recSaveEv(){if(REC.sid)DB.tx('readwrite',s=>s.put({id:REC.sid+'-log',sid:REC.sid,kind:'log',ev:REC.ev.slice(),type:REC.type}),'rec')}
+function recDrop(keep){return DB.tx('readwrite',s=>{const q=s.openCursor();q.addEventListener('success',()=>{const c=q.result;if(c){if(c.value.sid!==keep)c.delete();c.continue()}});return q},'rec')}
+function recStart(){
+  if(!S.cfg.rec||!LV||!LV.stream||REC.mr||typeof MediaRecorder==='undefined')return;
+  const type=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm','video/mp4'].find(t=>{try{return MediaRecorder.isTypeSupported(t)}catch(e){return false}})||'';
+  let mr;try{mr=new MediaRecorder(new MediaStream(LV.stream.getVideoTracks()),{...(type?{mimeType:type}:{}),videoBitsPerSecond:1500000})}catch(e){toast('This phone can’t record the camera');return}
+  const sid=Date.now();REC.mr=mr;REC.sid=sid;REC.seq=0;REC.t0=performance.now();REC.ev=[];REC.type=mr.mimeType||type||'video/webm';
+  recDrop(sid);
+  mr.ondataavailable=e=>{if(e.data&&e.data.size){const id=sid*1000+REC.seq++;DB.tx('readwrite',s=>s.put({id,sid,kind:'chunk',blob:e.data}),'rec')}};
+  mr.onstop=()=>{if(REC.sid===sid){recSaveEv();if(REC.mr===mr)REC.mr=null;setTimeout(recCount,500)}};
+  try{mr.start(5000)}catch(e){REC.mr=null;return}
+  recEv('start',{vw:LV.vw,vh:LV.vh,cal:S.cal,ua:navigator.userAgent,game:S.g?S.g.type:null,board:S.cfg.board});
+}
+function recStop(){const mr=REC.mr;if(!mr)return;recEv('stop',{});recSaveEv();try{if(mr.state!=='inactive')mr.stop()}catch(e){}REC.mr=null}
+async function recAll(){return await DB.tx('readonly',s=>s.getAll(),'rec')||[]}
+function recCount(){recAll().then(a=>{recMB=a.reduce((t,r)=>t+(r.blob?r.blob.size:0),0)/1048576;if(S&&S.scr==='setup'&&S.tab==='settings')render()})}
+async function exportRec(){
+  if(window.top!==window){toast('Open Oche from its web link to export the recording');render();return}
+  const all=await recAll();const ch=all.filter(r=>r.kind==='chunk').sort((a,b)=>a.id-b.id);if(!ch.length){toast('No recording yet');render();return}
+  const sid=ch[ch.length-1].sid,parts=ch.filter(r=>r.sid===sid),log=all.find(r=>r.kind==='log'&&r.sid===sid);
+  const type=(log&&log.type)||parts[0].blob.type||'video/webm',ext=/mp4/.test(type)?'mp4':'webm';
+  const t=new Date(sid),stamp=`${t.getFullYear()}${String(t.getMonth()+1).padStart(2,'0')}${String(t.getDate()).padStart(2,'0')}-${String(t.getHours()).padStart(2,'0')}${String(t.getMinutes()).padStart(2,'0')}`;
+  const dl=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),20000)};
+  dl(new Blob(parts.map(r=>r.blob),{type}),`oche-camera-${stamp}.${ext}`);
+  setTimeout(()=>dl(new Blob([JSON.stringify({app:'oche',kind:'camera-recording-log',version:1,ua:navigator.userAgent,started:sid,events:log?log.ev:[]})],{type:'application/json'}),`oche-camera-${stamp}-log.json`),1200);
+}
 function dbgCount(){DBG.count().then(n=>{dbgN=n||0;if(S&&S.scr==='setup'&&S.tab==='settings')render()})}
 const jpg=(cv,max=720)=>new Promise(res=>{if(!cv)return res(null);const k=Math.min(1,max/Math.max(cv.width,cv.height)),c=document.createElement('canvas');c.width=Math.round(cv.width*k);c.height=Math.round(cv.height*k);c.getContext('2d').drawImage(cv,0,0,c.width,c.height);c.toBlob(b=>res(b),'image/jpeg',.78)});
 function dbgSave(kind,reason,c,after,extra){
-  if((!S.cfg.dbg&&!(extra&&extra.keep))||!LV)return null;
+  if(!LV)return null;
   const id=Date.now()*1000+Math.floor(Math.random()*1000),pw=LV.pw;
+  if(REC.mr){const e=extra||{};recEv(kind,{id,reason,tip:c.t?c.t.map(v=>Math.round(v)):null,read:c.t&&LV.Hf?hit(ap(LV.Hf,c.t)).l:null,n:c.pts?c.pts.length:0,final:e.final,fixPos:e.fixPos,dartNo:e.dartNo})}
+  if(!S.cfg.dbg&&!(extra&&extra.keep))return REC.mr?id:null;
   const step=Math.max(1,Math.ceil(c.pts.length/1500)),blob=[];for(let i=0;i<c.pts.length;i+=step){const j=c.pts[i];blob.push([j%pw,(j/pw|0)])}
   const lbl=c.t&&LV.Hf?hit(ap(LV.Hf,c.t)).l:'';
   const meta={id,t:Date.now(),kind,reason,auto:lbl,final:kind==='dart'?lbl:null,fixed:false,vw:LV.vw,vh:LV.vh,pw,ph:LV.ph,cal:S.cal,tip:c.t,q:c.q,n:c.pts.length,big:c.pts.big||0,area:LV.area,thr:thr(),nz:LV.nz,
@@ -2547,6 +2727,9 @@ const A={
   accReset:()=>{S.acc=[]},
   exportShots:()=>{exportShots()},
   dbg:v=>{S.cfg.dbg=v==='true';dbgCount()},
+  rec:v=>{S.cfg.rec=v==='true';if(!S.cfg.rec)recStop();recCount()},
+  exportRec:()=>{exportRec()},
+  clrRec:()=>{recDrop(-1).then(recCount)},
   exportDbg:()=>{exportDbg()},
   clrDbg:()=>{DBG.clear().then(dbgCount)},
   join:()=>{S.modal={t:'join',code:'',mode:'stats'}},
@@ -2588,7 +2771,7 @@ const start=d=>{
   if((S.scr==='end'||S.scr==='game')&&!S.g)S.scr='setup';
   if(S.scr==='hist'||S.scr==='sess'||S.scr==='join')S.scr='setup';
   if(S.g){setRO({fat:S.g.fat,fav:S.cfg.fav});if(S.g.vn==null)S.g.vn=1}
-  uiScale();render();countShots();dbgCount();
+  uiScale();render();countShots();dbgCount();recCount();
 };
 hot?.ready?hot.ready(start):start(hot?.data??{});
 }
