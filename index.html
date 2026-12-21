@@ -115,6 +115,7 @@ th{font-weight:600}
 .lwrap{position:relative}
 #lvid{width:100%;max-height:60vh;display:block;border-radius:10px;background:#000;object-fit:contain}
 #lov{position:absolute;left:0;top:0;pointer-events:none}
+#lov.cal{pointer-events:auto;touch-action:none;cursor:crosshair}
 .chip{background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:6px 14px;font:700 22px 'Barlow Condensed',sans-serif}
 .chip.ctot{background:var(--ink);color:var(--bg)}
 .camrow .lv{background:var(--grn);color:#fff;border-color:var(--grn)}
@@ -1096,7 +1097,7 @@ function camUI(){
   const c=cam,H=camH();let ins,ctrl;
   if(c.step==='cal'){
     ins=c.cal.length<4?`Line Oche up with your board (${c.cal.length+1} of 4): tap the <b>outer edge of the double ring</b> in the middle of <b>${CALN[c.cal.length]}</b>. Hold and drag to fine-tune.`:'Check the green lines sit on the board’s wires. Drag any blue point to adjust.';
-    ctrl=`<button data-c="calok" class="ok" ${H?'':'disabled'}>Board lines up</button><button data-c="calreset">Start again</button><button data-c="cancel">Cancel</button>`;
+    ctrl=`<button data-c="calok" class="ok" ${H?'':'disabled'}>Board lines up</button><button data-c="calreset">${!c.live&&!c.fix?'Retake photo':'Start again'}</button><button data-c="cancel">Cancel</button>`;
   }else{
     const ds=camDarts(),tot=ds.reduce((a,d)=>a+dval(d),0);
     ins=`Tap where each ${S.g.mode==='dart'?'new ':''}dart enters the board (up to ${c.max}). Hold and drag to adjust. Add a miss for any that missed or bounced out.`;
@@ -1165,7 +1166,7 @@ camEl.addEventListener('click',e=>{
   const a=b.dataset.c,c=cam;
   if(a==='calok'&&c.calOnly){S.cal=c.cal.map(([x,y])=>[x/c.w,y/c.h]);persist();camClose();if(LV)livePrep();return}
   if(a==='calok')c.step='darts';
-  else if(a==='calreset')c.cal=[];
+  else if(a==='calreset'){if(!c.live&&!c.fix){camClose();camShoot();return}c.cal=[]}
   else if(a==='recal'){c.cal=[];c.step='cal'}
   else if(a==='miss'){if(c.darts.length<c.max)c.darts.push({miss:true})}
   else if(a==='rm')c.darts.splice(+b.dataset.v,1);
@@ -1230,7 +1231,7 @@ function liveScores(arr=LV.darts){return arr.map(d=>d.over?d.over:d.out?{n:0,m:1
 async function liveOpen(helper){
   if(!navigator.mediaDevices?.getUserMedia||!camAllowed()){toast('Live camera works on the Oche web link: macaulybrown96.github.io/Oche');return}
   liveEl.hidden=false;document.body.style.overflow='hidden';
-  liveEl.innerHTML=`<div class="cin"><div class="lhead" id="lhead"></div><div class="lwrap"><video id="lvid" playsinline muted autoplay></video><canvas id="lov"></canvas></div><p class="ins" id="lmsg"></p><div class="cc" id="lctl"></div></div>`;
+  liveEl.innerHTML=`<div class="cin"><div class="lhead" id="lhead"></div><div class="lwrap"><video id="lvid" playsinline muted autoplay></video><canvas id="lov"></canvas></div><canvas id="llp" class="lp"></canvas><p class="ins" id="lmsg"></p><div class="cc" id="lctl"></div></div>`;
   LV={darts:[],state:'start',ref:null,pframe:null,still:0,moved:false,helper:!!helper};
   liveUI();
   try{
@@ -1332,7 +1333,7 @@ function trkMatch(g){
 }
 /* check the board's position; if it moved, move the lines and marked darts with it */
 function trkCheck(){
-  if(!LV||!LV.tk||!LV.video||LV.state==='needcal')return false;
+  if(!LV||!LV.tk||!LV.video||LV.state==='needcal'||LV.state==='calib')return false;
   const g=tgrab(),M=trkMatch(g);if(!M)return false;
   const tk=LV.tk,newCal=tk.cal0.map(p=>affAp(M.A,p)),oldCal=tk.cal0.map(p=>affAp(tk.A,p));
   const mv=Math.max(...newCal.map((p,i)=>Math.hypot(p[0]-oldCal[i][0],p[1]-oldCal[i][1])));
@@ -1493,9 +1494,20 @@ function liveFinish(){ // visit cut short (darts pulled early): the rest count a
 }
 function liveDraw(){
   const v=document.getElementById('lvid'),o=document.getElementById('lov');if(!v||!o||!LV||!LV.vw)return;
-  const dpr=devicePixelRatio||1,W=v.clientWidth,H=v.clientHeight;
-  o.style.width=W+'px';o.style.height=H+'px';o.width=W*dpr;o.height=H*dpr;
-  const x=o.getContext('2d'),k=W*dpr/LV.vw;x.setTransform(k,0,0,k,0,0);const u=dpr/k;
+  const dpr=devicePixelRatio||1,cw=v.clientWidth,ch=v.clientHeight,sc0=Math.min(cw/LV.vw,ch/LV.vh),W=LV.vw*sc0,H=LV.vh*sc0;
+  o.style.left=(v.offsetLeft+(cw-W)/2)+'px';o.style.top=(v.offsetTop+(ch-H)/2)+'px';
+  o.style.width=W+'px';o.style.height=H+'px';o.width=Math.round(W*dpr);o.height=Math.round(H*dpr);
+  const x=o.getContext('2d'),k=o.width/LV.vw;x.setTransform(k,0,0,k,0,0);const u=dpr/k;
+  o.classList.toggle('cal',LV.state==='calib');
+  if(LV.state==='calib'){
+    const P=LV.calPts,Hi=P.length===4?solveH(CALB,P):null;
+    if(Hi){x.strokeStyle='rgba(52,196,111,.95)';x.lineWidth=1.5*u;const Q=(r,t)=>ap(Hi,[r*Math.sin(t),-r*Math.cos(t)]);
+      for(const r of[R.bi,R.bo,R.ti,R.to,R.di,R.do]){x.beginPath();for(let a=0;a<=90;a++){const p=Q(r,a/90*2*Math.PI);a?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1])}x.stroke()}
+      for(let s=0;s<20;s++){const t=(s*18-9)*Math.PI/180,p1=Q(R.bo,t),p2=Q(R.do,t);x.beginPath();x.moveTo(p1[0],p1[1]);x.lineTo(p2[0],p2[1]);x.stroke()}}
+    P.forEach((p,i)=>{x.beginPath();x.arc(p[0],p[1],7*u,0,7);x.fillStyle='#2f7bd8';x.fill();x.lineWidth=2*u;x.strokeStyle='#fff';x.stroke();
+      x.font=`700 ${18*u}px "Barlow Condensed",sans-serif`;x.lineWidth=4*u;x.strokeStyle='#000';x.strokeText(CALL[i],p[0]+9*u,p[1]-9*u);x.fillStyle='#fff';x.fillText(CALL[i],p[0]+9*u,p[1]-9*u)});
+    return;
+  }
   if(LV.Hi){
     x.strokeStyle='rgba(52,196,111,.8)';x.lineWidth=1.5*u;
     const P=(r,t)=>ap(LV.Hi,[r*Math.sin(t),-r*Math.cos(t)]);
@@ -1505,8 +1517,40 @@ function liveDraw(){
   LV.darts.forEach((d,i)=>{if(d.miss||d.out)return;x.beginPath();x.arc(d.x,d.y,7*u,0,7);x.fillStyle='#d7263d';x.fill();x.lineWidth=2*u;x.strokeStyle='#fff';x.stroke();
     x.font=`700 ${20*u}px "Barlow Condensed",sans-serif`;x.lineWidth=4*u;x.strokeStyle='#000';x.strokeText(sc[i].l,d.x+10*u,d.y-10*u);x.fillStyle='#fff';x.fillText(sc[i].l,d.x+10*u,d.y-10*u)});
 }
+/* ---------- lining up the board on the live picture ---------- */
+function calibStart(){if(!LV||!LV.video)return;LV.calPrev=LV.state;LV.calPts=S.cal?S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]):[];LV.state='calib';LV.cand=null;liveUI();calibBind()}
+function calibUI(){
+  const m=document.getElementById('lmsg'),c=document.getElementById('lctl'),n=LV.calPts.length,ok=n===4&&solveH(LV.calPts,CALB);
+  m.innerHTML=n<4?`Line up the board (${n+1} of 4): tap the <b>outer edge of the double ring</b> in the middle of <b>${CALN[n]}</b>. Hold and drag to fine-tune.`:'Check the green lines sit on the board’s wires. Drag any blue point to adjust.';
+  c.innerHTML=`<button class="ok" data-l="calok" ${ok?'':'disabled'}>Board lines up</button><button data-l="calreset">Start again</button>${LV.calPrev&&LV.calPrev!=='needcal'&&S.cal?`<button data-l="calcancel">Cancel</button>`:''}<button data-l="close">Close camera</button>`;
+  liveDraw();
+}
+function calibBind(){
+  const o=document.getElementById('lov'),lp=document.getElementById('llp');if(!o||o.dataset.cb)return;o.dataset.cb=1;let drag=null;
+  const pt=e=>{const r=o.getBoundingClientRect();return[Math.max(0,Math.min(LV.vw,(e.clientX-r.left)/r.width*LV.vw)),Math.max(0,Math.min(LV.vh,(e.clientY-r.top)/r.height*LV.vh))]};
+  const loupe=(e,p)=>{const dpr=devicePixelRatio||1,sz=130,r=o.getBoundingClientRect(),sc=r.width/LV.vw;lp.width=lp.height=sz*dpr;lp.style.display='block';
+    lp.style.left=(e.clientX-sz/2)+'px';lp.style.top=(e.clientY-sz-40<0?e.clientY+40:e.clientY-sz-40)+'px';
+    const x=lp.getContext('2d'),src=sz/(3*sc);x.fillStyle='#000';x.fillRect(0,0,lp.width,lp.height);
+    try{x.drawImage(LV.video,p[0]-src/2,p[1]-src/2,src,src,0,0,lp.width,lp.height)}catch(_){}
+    x.strokeStyle='#d7263d';x.lineWidth=2*dpr;const m=lp.width/2;x.beginPath();x.moveTo(m-14*dpr,m);x.lineTo(m+14*dpr,m);x.moveTo(m,m-14*dpr);x.lineTo(m,m+14*dpr);x.stroke()};
+  const move=e=>{if(drag==null||!LV||LV.state!=='calib')return;const p=pt(e);LV.calPts[drag]=p;liveDraw();loupe(e,p)};
+  o.addEventListener('pointerdown',e=>{
+    if(!LV||LV.state!=='calib')return;const p=pt(e),r=o.getBoundingClientRect(),near=28*LV.vw/r.width;let best=-1,bd=near;
+    LV.calPts.forEach((q,i)=>{const d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<bd){bd=d;best=i}});
+    if(best<0){if(LV.calPts.length>=4)return;LV.calPts.push(p);best=LV.calPts.length-1}
+    drag=best;try{o.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault();move(e)});
+  o.addEventListener('pointermove',move);
+  const up=()=>{if(drag==null)return;drag=null;lp.style.display='none';if(LV&&LV.state==='calib')calibUI()};
+  o.addEventListener('pointerup',up);o.addEventListener('pointercancel',up);
+  /* keep the magnifier fresh while holding still */
+}
+function calibDone(){
+  const P=LV.calPts;if(P.length!==4||!solveH(P,CALB))return;
+  S.cal=P.map(([x,y])=>[x/LV.vw,y/LV.vh]);persist();LV.state='needcal';livePrep();
+}
 function liveUI(){
   if(!LV)return;
+  if(LV.state==='calib')return calibUI();
   if(LV.helper)return helperUI();
   const g=S.g,hd=GAMES[g.type].head(g),r=hd.hint,sc=liveScores(),tot=sc.reduce((a,d)=>a+dval(d),0);
   const h=document.getElementById('lhead'),m=document.getElementById('lmsg'),c=document.getElementById('lctl');if(!h)return;
@@ -1571,7 +1615,11 @@ liveEl.addEventListener('click',e=>{
   if(a==='close'){liveClose();return}
   if(a==='link'){linkHost();return}
   if(a==='unlink'){linkStop();liveUI();return}
-  if(a==='cal'){if(!LV.video)return;const img=grabFull();cam={img,w:LV.vw,h:LV.vh,cal:S.cal?S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]):[],darts:[],max:3,id:Date.now(),step:'cal',calOnly:true,live:true};camOpen();return}
+  if(a==='cal'){calibStart();return}
+  if(a==='calok'){calibDone();return}
+  if(a==='calreset'){LV.calPts=[];calibUI();return}
+  if(a==='calcancel'){LV.state=LV.calPrev||'watch';liveUI();return}
+  if(a==='calphoto'){if(!LV.video)return;const img=grabFull();cam={img,w:LV.vw,h:LV.vh,cal:S.cal?S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]):[],darts:[],max:3,id:Date.now(),step:'cal',calOnly:true,live:true};camOpen();return}
   if(a==='fix'){LV.pick=null;if(camValid())camFix();return}
   if(a==='miss'){if(!S.g.done)liveDart({miss:true});return}
   if(a==='clear'){LV.ref=null;if(LV.darts.length)LV.lastV=LV.darts;LV.darts=[];LV.state='watch'}
