@@ -172,6 +172,26 @@ select{font:16px Inter,sans-serif;min-height:44px;padding:0 10px;border-radius:1
 .pbn{color:var(--grn);font-weight:600;margin:4px 0 0}
 .pc.dead{opacity:.4}
 .camrow .lkon{background:var(--grn);color:#fff;border-color:var(--grn)}
+.resrow{display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-bottom:12px;align-items:stretch}.resrow .alt{margin:0;height:auto}
+@media (orientation:landscape) and (max-height:600px){
+  .top{padding:4px 12px}.top h1{font-size:24px}.top button{min-height:36px;font-size:16px}
+  main{padding:8px 12px 12px;max-width:none}
+  .game{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px;align-items:start}
+  .pc{padding:8px 10px}.pc .rem{font-size:clamp(40px,9vh,64px)}.board{gap:6px}
+  .hint{margin:6px 0;min-height:32px}.hint b{font-size:20px}
+  .disp{padding:2px 12px;margin-bottom:6px}.disp .n{font-size:36px}
+  .quick{gap:5px;margin-bottom:5px}.quick button{min-height:34px;font-size:18px}
+  .keys{gap:5px}.keys button{height:44px;font-size:24px}.keys .ok{height:44px}
+  .nums{gap:5px}.nums button{height:40px;font-size:22px}.mods{gap:5px;margin-bottom:5px}.mods button{min-height:38px}
+  .camrow{margin-bottom:5px}.camrow button{min-height:36px;font-size:16px}
+  .quickhit button{height:48px}
+  .prc .rem{font-size:clamp(48px,14vh,80px)}
+  #live .cin{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;max-width:none}
+  #live .lhead{grid-column:1/-1;margin:0}.lhead .n{font-size:28px}
+  #lvid{max-height:calc(100vh - 70px)}
+  #live #lmsg{grid-column:2;grid-row:2;margin:0}#live #lctl{grid-column:2;margin:0}
+  #live .lwrap{grid-row:2/span 2}
+}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px}
 .tile{background:var(--pan);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}
 .tile span{font-size:13px;color:var(--mut)}.tile b{font:700 30px/1.1 'Barlow Condensed',sans-serif}.tile small{font-size:12px;color:var(--mut)}
@@ -780,7 +800,7 @@ function vPlay(){
   else if(t==='countup')o+=sec('Rounds',seg('cuR',c.cuR,[[8,'8'],[10,'10']])+seg('fat',c.fat,[[false,'Split bull'],[true,'Fat bull']]));
   else if(t==='gotcha')o+=sec('Rules',`<p class="note">Race to exactly 301. Land exactly on an opponent’s score and they go back to 0. Going over is a bust.</p>`);
   const legsLbl=c.fmt==='best'?`Best of ${c.legs}`:`First to ${c.legs}`;
-  return `${live?`<button class="big" data-a="resume" style="background:var(--grn);margin-bottom:12px">Resume current match</button>`:''}
+  return `${live?`<div class="resrow"><button class="big" data-a="resume" style="background:var(--grn)">Resume current match</button><button class="alt" data-a="cancelg">Cancel match</button></div>`:''}
   <div class="presets">${PRESETS.map(([n],i)=>`<button data-a="preset" data-v="${i}">${n}</button>`).join('')}</div>
   ${sec('Game',`<div class="seg wrap">${GLIST.map(([k,l])=>`<button data-a="type" data-v="${k}" class="${t===k?'sel':''}">${k==='x01'?'X01':l}</button>`).join('')}</div>`)}
   ${sec('Players',c.names.map((n,i)=>`<div class="row"><input id="name${i}" data-i="${i}" value="${esc(n)}" maxlength="20" aria-label="Player ${i+1} name">${t==='x01'&&c.hcap&&!c.teams?`<select data-ps="${i}" aria-label="Start score">${[101,201,301,401,501,601,701,801,901,1001].map(v=>`<option ${(c.pstart[i]||c.start)===v?'selected':''}>${v}</option>`).join('')}</select>`:''}${c.names.length>1?`<button data-a="rmp" data-v="${i}" aria-label="Remove player" style="width:48px">✕</button>`:''}</div>`).join('')+
@@ -803,7 +823,7 @@ function vPractice(){
     return `<div class="drill"><div class="dh"><b>${d.name}</b>${P&&P.best!=null?`<span class="pb">Best ${P.best}</span>`:''}</div><p class="note">${d.desc}</p>
     ${d.opts.map(([k,l,opts])=>`<div class="dopt"><span>${l}</span><div class="seg">${opts.map(([v,t])=>`<button data-a="po" data-v="${id}|${k}|${v}" class="${String(o[k])===String(v)?'sel':''}">${t}</button>`).join('')}</div></div>`).join('')}
     <button class="ok" data-a="drill" data-v="${id}">Start</button></div>`};
-  return `${live?`<button class="big" data-a="resume" style="background:var(--grn);margin-bottom:12px">Resume practice</button>`:''}
+  return `${live?`<div class="resrow"><button class="big" data-a="resume" style="background:var(--grn)">Resume practice</button><button class="alt" data-a="cancelg">Cancel practice</button></div>`:''}
   <div class="drill guide"><div class="dh"><b>Guided 30-minute session</b></div><p class="note">${GUIDE.map(s=>`${s.why}: ${DR[s.d].name}`).join(' → ')}. A break reminder comes at 25 minutes.</p><button class="ok" data-a="guide">Start session</button></div>
   <p class="note">Turn on the caller in Settings and the phone will speak each target or number. With the live camera on, hits are marked automatically.</p>
   <div class="drills">${PRL.map(card).join('')}</div>`;
@@ -883,6 +903,7 @@ function vSettings(){
   return `<h2>Settings</h2>
   ${sec('Caller voice',seg('von',v.on,[[true,'On'],[false,'Off']])+(v.on?`<p class="note" style="margin:8px 0">Choose what the caller says:</p><div class="seg wrap">${tg('gameon','“Game on”')}${tg('scores','Scores')}${tg('max','“One hundred and eighty!”')}${tg('require','“You require…”')}${tg('gameshot','“Game shot”')}${tg('calls','Practice targets')}</div>
     <div class="row2"><span>Speed</span>${seg('vrate',v.rate,[[0.9,'Slow'],[1,'Normal'],[1.15,'Fast']])}</div><button class="alt" data-a="vtest">Test the caller</button>`:'<p class="note">Uses your phone’s own voice. The 180 call is the same volume as everything else.</p>'))}
+  ${sec('Screen',`<div class="seg"><button data-a="landscape">Landscape (full screen)</button><button data-a="portrait">Portrait</button></div><p class="note" style="margin-top:8px">Oche also fits the screen if you just turn the phone sideways (with auto-rotate on).</p>`)}
   ${sec('Words',seg('words',c.words,[['uk','UK (treble, visit, bull-up)'],['us','US (triple, round, cork)']]))}
   ${sec('Checkout help',seg('hints',c.hints,[[true,'Show checkout routes'],[false,'League mode (hide)']])+`<div class="row2"><span>Favourite double</span><select data-fav aria-label="Favourite double"><option value="">No preference</option>${FO.map(d=>`<option ${c.fav===d?'selected':''}>${d}</option>`).join('')}</select></div>
     <h3 style="margin-top:10px">Ask darts at double (checkout %)</h3>${seg('askDbl',c.askDbl,[[true,'On'],[false,'Off']])}`)}
@@ -999,6 +1020,8 @@ function vModal(){
     b=`<h2>Delete all saved board photos?</h2><p class="note">They’re only on this device. This can’t be undone.</p><button class="big" data-a="clrcamOk">Delete photos</button><button class="alt" data-a="mx">Cancel</button>`;
   }else if(m.t==='delsess'){
     b=`<h2>Delete this session?</h2><p class="note">Its stats will be taken out of the player totals. This can’t be undone.</p><button class="big" data-a="delsessOk">Delete</button><button class="alt" data-a="mx">Cancel</button>`;
+  }else if(m.t==='cancelg'){
+    b=`<h2>Cancel this ${S.g&&S.g.type==='practice'?'practice':'match'}?</h2><p class="note">It won’t be saved to anyone’s stats. This can’t be undone.</p><button class="big" data-a="cancelOk">Cancel ${S.g&&S.g.type==='practice'?'practice':'match'}</button><button class="alt" data-a="mx">Keep playing</button>`;
   }else if(m.t==='clr'){
     b=`<h2>Clear all match history?</h2><p class="note">This can’t be undone.</p><button class="big" data-a="clrOk">Clear history</button><button class="alt" data-a="mx">Cancel</button>`;
   }
@@ -1007,7 +1030,7 @@ function vModal(){
 function render(){
   const g=S.g,inGame=(S.scr==='game'||S.scr==='end')&&g;
   sub.textContent=S.scr==='game'&&g?(g.type==='practice'?'practice':`${GAMES[g.type].title(g)} · ${g.setsN>1?'Set '+g.set+' · ':''}Leg ${g.leg}`):'darts scorer';
-  topb.innerHTML=S.scr==='game'?`<button data-a="undo" ${S.undo.length?'':'disabled'}>Undo</button> <button data-a="menu">Menu</button>`:'';
+  topb.innerHTML=S.scr==='game'?`<button data-a="undo" ${S.undo.length?'':'disabled'}>Undo</button> <button data-a="cancelg">Cancel</button> <button data-a="menu">Menu</button>`:'';
   const body=S.scr==='join'?vJoin():S.scr==='sess'?vSess():S.scr==='game'&&g?vGame():S.scr==='end'&&g?vEnd():(tabs()+({play:vPlay,practice:vPractice,stats:vStats,settings:vSettings}[S.tab]||vPlay)());
   app.innerHTML=body+vModal()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');
   persist();linkState();
@@ -1231,6 +1254,7 @@ addEventListener('resize',()=>{if(cam)camUI();if(LV)liveDraw()});
    still frame and treats a small new change on the board as a dart.
    The tip is guessed from the shape of the change (thin end = tip). */
 const liveEl=document.getElementById('live');
+window.__oche=()=>({LV,S});
 let LV=null;
 const T_PIX=28;
 const liveMax=()=>3-(S.g&&S.g.visit?S.g.visit.length:0);
@@ -1311,7 +1335,7 @@ const affAp=(A,[x,y])=>[A[0]*x+A[1]*y+A[2],A[3]*x+A[4]*y+A[5]];
 function affInv(A){const det=A[0]*A[4]-A[1]*A[3];if(Math.abs(det)<1e-9)return null;const a=A[4]/det,b=-A[1]/det,d=-A[3]/det,e=A[0]/det;return[a,b,-(a*A[2]+b*A[5]),d,e,-(d*A[2]+e*A[5])]}
 function solve3(M,r){const det=m=>m[0]*(m[4]*m[8]-m[5]*m[7])-m[1]*(m[3]*m[8]-m[5]*m[6])+m[2]*(m[3]*m[7]-m[4]*m[6]);const D=det(M);if(Math.abs(D)<1e-9)return null;
   return[0,1,2].map(c=>{const T=M.slice();for(let i=0;i<3;i++)T[i*3+c]=r[i];return det(T)/D})}
-function trkMatch(g){
+function trkMatch(g,rad=TR){
   const W=TW,Hh=LV.th,tk=LV.tk;if(!tk||tk.an.length<4)return null;
   const I=new Float64Array((W+1)*(Hh+1));
   for(let y=0;y<Hh;y++){let rs=0;for(let x=0;x<W;x++){rs+=g[y*W+x];I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+rs}}
@@ -1321,7 +1345,7 @@ function trkMatch(g){
     const[ex,ey]=affAp(tk.A,[a.x,a.y]),bx0=Math.round(ex),by0=Math.round(ey);
     const sad=(cx,cy)=>{if(cx-TP<0||cy-TP<0||cx+TP>=W||cy+TP>=Hh)return 1e9;const m=ws(cx,cy)/N;let s=0,k=0;for(let dy=-TP;dy<=TP;dy++){const row=(cy+dy)*W+cx;for(let dx=-TP;dx<=TP;dx++)s+=Math.abs(g[row+dx]-m-a.P[k++])}return s/N};
     let best=1e9,bx=bx0,by=by0;
-    for(let oy=-TR;oy<=TR;oy+=2)for(let ox=-TR;ox<=TR;ox+=2){const s=sad(bx0+ox,by0+oy);if(s<best){best=s;bx=bx0+ox;by=by0+oy}}
+    const st=rad>8?2:1;for(let oy=-rad;oy<=rad;oy+=st)for(let ox=-rad;ox<=rad;ox+=st){const s=sad(bx0+ox,by0+oy);if(s<best){best=s;bx=bx0+ox;by=by0+oy}}
     const cx0=bx,cy0=by;for(let oy=-1;oy<=1;oy++)for(let ox=-1;ox<=1;ox++){const s=sad(cx0+ox,cy0+oy);if(s<best){best=s;bx=cx0+ox;by=cy0+oy}}
     if(best>a.sd*.8+5)continue;
     const l=sad(bx-1,by),r=sad(bx+1,by),u=sad(bx,by-1),d=sad(bx,by+1);
@@ -1348,7 +1372,7 @@ function trkCheck(){
   const inv=affInv(tk.A),s=TW/LV.vw;
   for(const d of [...LV.darts,...(LV.lastV||[])]){if(d.miss||d.x==null)continue;const p0=affAp(inv,[d.x*s,d.y*s]),p=affAp(M.A,p0);d.x=p[0]/s;d.y=p[1]/s;d.set=null}
   tk.A=M.A;
-  S.cal=newCal.map(([x,y])=>[x/TW,y/LV.th]);persist();
+  S.cal=newCal.map(([x,y])=>[x/TW,y/LV.th]);clearTimeout(LV.pT);LV.pT=setTimeout(persist,2000);
   livePrep(true);
   if(mv>TR*.6)trkInit();
   LV.moves=(LV.moves||0)+1;
@@ -1399,6 +1423,7 @@ function tipOf(pts){
 }
 function liveTick(){
   if(!LV)return;
+  if(LV.video&&LV.state==='calib'&&LV.calPts&&LV.calPts.length&&(LV.tick=(LV.tick||0)+1)%2===0)calibFollow();
   if(LV.video&&(LV.state==='watch'||LV.state==='pull'||LV.state==='review')){
     const g=grab();
     if(LV.pframe){
@@ -1538,14 +1563,15 @@ function drawNums(x,Hi,u){
 /* the four taps go round clockwise (20, 6, 3, 11); anticlockwise means a mirrored or mixed-up order */
 const calOrderOK=P=>{let a=0;for(let i=0;i<4;i++){const p=P[i],q=P[(i+1)%4];a+=p[0]*q[1]-q[0]*p[1]}return a>0};
 /* ---------- lining up the board on the live picture ---------- */
-function calibStart(){if(!LV||!LV.video)return;LV.calPrev=LV.state;LV.calPts=S.cal?S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]):[];LV.state='calib';LV.cand=null;liveUI();calibBind()}
+function calibStart(){if(!LV||!LV.video)return;LV.calPrev=LV.state;LV.calPts=S.cal?S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]):[];LV.calT=[];LV.calSnapped=!!S.cal;LV.calDrag=false;LV.autoMsg='';if(LV.calPts.length===4)for(let k=0;k<4;k++)calibPatch(k);else setTimeout(()=>calibAuto(true),600);LV.state='calib';LV.cand=null;liveUI();calibBind()}
 function calibUI(){
   const m=document.getElementById('lmsg'),c=document.getElementById('lctl'),n=LV.calPts.length,ok=n===4&&solveH(LV.calPts,CALB)&&calOrderOK(LV.calPts);
   const mir=n===4&&!calOrderOK(LV.calPts);
   m.innerHTML=n<4?`Line up the board (${n+1} of 4): tap the <b>outer edge of the double ring</b> in the middle of the <b>${CALL[n]}</b> segment – find the number ${CALL[n]} on your board${n===0?' (it may not be at the top if the phone is turned)':''}. Hold and drag to fine-tune.`
     :mir?'<b style="color:var(--red)">These points look mirrored or out of order.</b> Tap Start again and go 20 → 6 → 3 → 11 (clockwise).'
     :'Check the <b>numbers</b> round the edge match your board (20 is yellow) and the green lines sit on the wires. Drag any blue point to adjust.';
-  c.innerHTML=`<button class="ok" data-l="calok" ${ok?'':'disabled'}>Board lines up</button><button data-l="calreset">Start again</button>${LV.calPrev&&LV.calPrev!=='needcal'&&S.cal?`<button data-l="calcancel">Cancel</button>`:''}<button data-l="close">Close camera</button>`;
+  if(LV.autoMsg&&!mir)m.innerHTML=esc(LV.autoMsg)+(n<4?' '+m.innerHTML:'');
+  c.innerHTML=`<button class="ok" data-l="calok" ${ok?'':'disabled'}>Board lines up</button><button data-l="calauto">Find board automatically</button><button data-l="calreset">Start again</button>${LV.calPrev&&LV.calPrev!=='needcal'&&S.cal?`<button data-l="calcancel">Cancel</button>`:''}<button data-l="close">Close camera</button>`;
   liveDraw();
 }
 function calibBind(){
@@ -1560,12 +1586,139 @@ function calibBind(){
   o.addEventListener('pointerdown',e=>{
     if(!LV||LV.state!=='calib')return;const p=pt(e),r=o.getBoundingClientRect(),near=28*LV.vw/r.width;let best=-1,bd=near;
     LV.calPts.forEach((q,i)=>{const d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<bd){bd=d;best=i}});
-    if(best<0){if(LV.calPts.length>=4)return;LV.calPts.push(p);best=LV.calPts.length-1}
+    let isNew=false;if(best<0){if(LV.calPts.length>=4)return;LV.calPts.push(p);best=LV.calPts.length-1;isNew=true}LV.calNew=isNew;LV.calDrag=true;
     drag=best;try{o.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault();move(e)});
   o.addEventListener('pointermove',move);
-  const up=()=>{if(drag==null)return;drag=null;lp.style.display='none';if(LV&&LV.state==='calib')calibUI()};
+  const up=()=>{if(drag==null)return;const i=drag;drag=null;lp.style.display='none';if(!LV||LV.state!=='calib')return;LV.calDrag=false;
+    if(LV.calPts.length===4&&(LV.calNew||!LV.calSnapped)){calibSnap();LV.calSnapped=true}
+    calibPatch(i);if(LV.calPts.length===4)for(let k=0;k<4;k++)calibPatch(k);calibUI()};
   o.addEventListener('pointerup',up);o.addEventListener('pointercancel',up);
   /* keep the magnifier fresh while holding still */
+}
+/* snap each point onto the outer edge of the double ring: the strongest edge along the radius near 170 mm */
+function calibSnap(){
+  const P=LV.calPts,Hi=solveH(CALB,P);if(!Hi)return;
+  const g=tgrab(),W=TW,Hh=LV.th,s=TW/LV.vw;
+  const at=(x,y)=>{x*=s;y*=s;const x0=Math.floor(x),y0=Math.floor(y);if(x0<0||y0<0||x0+1>=W||y0+1>=Hh)return null;const fx=x-x0,fy=y-y0,i=y0*W+x0;return g[i]*(1-fx)*(1-fy)+g[i+1]*fx*(1-fy)+g[i+W]*(1-fx)*fy+g[i+W+1]*fx*fy};
+  const angs=[0,90,180,270];
+  LV.calPts=P.map((p,i)=>{
+    const t=angs[i]*Math.PI/180,ux=Math.sin(t),uy=-Math.cos(t);let best=null,bs=0;
+    const prof=[];for(let r=150;r<=192;r+=.5){const q=ap(Hi,[r*ux,r*uy]);prof.push([r,at(q[0],q[1])])}
+    for(let k=2;k<prof.length-2;k++){const[r,v]=prof[k];if(v==null||prof[k-2][1]==null||prof[k+2][1]==null)continue;
+      const gr=Math.abs(prof[k+2][1]-prof[k-2][1])*Math.exp(-((r-R.do)**2)/(2*36));if(gr>bs){bs=gr;best=r}}
+    if(best==null||bs<12)return p;
+    const q=ap(Hi,[best*ux,best*uy]);return Math.hypot(q[0]-p[0],q[1]-p[1])*s<14?q:p;
+  });
+}
+/* remember a small patch of board under each point so the point can follow camera wobble */
+function calibPatch(i){
+  const p=LV.calPts[i];if(!p)return;const g=tgrab(),W=TW,Hh=LV.th,s=TW/LV.vw,cx=Math.round(p[0]*s),cy=Math.round(p[1]*s),T=9;
+  LV.calT=LV.calT||[];if(cx-T-14<0||cy-T-14<0||cx+T+14>=W||cy+T+14>=Hh){LV.calT[i]=null;return}
+  const P=new Float32Array((2*T+1)**2);let k=0,sm=0;for(let dy=-T;dy<=T;dy++)for(let dx=-T;dx<=T;dx++){const v=g[(cy+dy)*W+cx+dx];P[k++]=v;sm+=v}
+  const m=sm/P.length;let vv=0;for(let j=0;j<P.length;j++){P[j]-=m;vv+=P[j]*P[j]}
+  LV.calT[i]={P,sd:Math.sqrt(vv/P.length),off:[p[0]*s-cx,p[1]*s-cy]};
+}
+function calibFollow(){
+  if(!LV.calT||LV.calDrag)return;const g=tgrab(),W=TW,Hh=LV.th,s=TW/LV.vw,T=9,N=(2*T+1)**2;let moved=false;
+  LV.calPts.forEach((p,i)=>{const t=LV.calT[i];if(!t||t.sd<5)return;
+    const cx0=Math.round(p[0]*s-t.off[0]),cy0=Math.round(p[1]*s-t.off[1]);
+    const sad=(cx,cy)=>{if(cx-T<0||cy-T<0||cx+T>=W||cy+T>=Hh)return 1e9;let sm=0;for(let dy=-T;dy<=T;dy++){const r=(cy+dy)*W+cx;for(let dx=-T;dx<=T;dx++)sm+=g[r+dx]}const m=sm/N;let a=0,k=0;for(let dy=-T;dy<=T;dy++){const r=(cy+dy)*W+cx;for(let dx=-T;dx<=T;dx++)a+=Math.abs(g[r+dx]-m-t.P[k++])}return a/N};
+    let best=1e9,bx=cx0,by=cy0;for(let oy=-8;oy<=8;oy++)for(let ox=-8;ox<=8;ox++){const v=sad(cx0+ox,cy0+oy);if(v<best){best=v;bx=cx0+ox;by=cy0+oy}}
+    if(best>t.sd*.8+5)return;
+    const l=sad(bx-1,by),r=sad(bx+1,by),u=sad(bx,by-1),d=sad(bx,by+1);
+    const sx=Math.max(-.5,Math.min(.5,(l-r)/(2*(l+r-2*best)||1))),sy=Math.max(-.5,Math.min(.5,(u-d)/(2*(u+d-2*best)||1)));
+    const nx=(bx+sx+t.off[0])/s,ny=(by+sy+t.off[1])/s;if(Math.hypot(nx-p[0],ny-p[1])*s>.35){LV.calPts[i]=[nx,ny];moved=true}});
+  if(moved)liveDraw();
+}
+/* ---------- find the board automatically ----------
+   1) red/green pixels = the double and treble rings; 2) fit an ellipse to the outer edge;
+   3) read the red/green pattern round the double ring to find the 20 wires; 20's double is red
+   and the segment nearest the top of the picture; 4) refine with all 20 wires and snap to the edge. */
+function solveHN(src,dst){const M=new Float64Array(64),v=new Float64Array(8);
+  for(let i=0;i<src.length;i++){const[x,y]=src[i],[u,w]=dst[i];
+    for(const[r,b]of[[[x,y,1,0,0,0,-u*x,-u*y],u],[[0,0,0,x,y,1,-w*x,-w*y],w]]){for(let a=0;a<8;a++){v[a]+=r[a]*b;for(let c=0;c<8;c++)M[a*8+c]+=r[a]*r[c]}}}
+  const A=[...Array(8)].map((_,i)=>[...M.slice(i*8,i*8+8),v[i]]);
+  for(let c=0;c<8;c++){let p=c;for(let r=c+1;r<8;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];if(Math.abs(A[c][c])<1e-12)return null;
+    for(let r=0;r<8;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<9;k++)A[r][k]-=f*A[c][k]}}
+  return[...A.map((r,i)=>r[8]/r[i]),1];
+}
+function autoFind(){
+  if(!LV||!LV.video)return null;
+  tgrab();const W=TW,Hh=LV.th,d=LV.tcx.getImageData(0,0,W,Hh).data,cls=new Uint8Array(W*Hh);
+  /* 1 = red, 2 = green */
+  for(let i=0,j=0;i<cls.length;i++,j+=4){const r=d[j],g=d[j+1],b=d[j+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b),s=mx?(mx-mn)/mx:0;if(s<.35||mx<45)continue;
+    let hh;if(mx===r)hh=60*(((g-b)/(mx-mn))%6);else if(mx===g)hh=60*((b-r)/(mx-mn)+2);else hh=60*((r-g)/(mx-mn)+4);if(hh<0)hh+=360;
+    if(hh<18||hh>335)cls[i]=1;else if(hh>80&&hh<175)cls[i]=2}
+  let xs=[],ys=[];for(let i=0;i<cls.length;i+=2)if(cls[i]){xs.push(i%W);ys.push(i/W|0)}
+  if(xs.length<200)return null;
+  const med=a=>{const s=a.slice().sort((p,q)=>p-q);return s[s.length>>1]};
+  let cx=med(xs),cy=med(ys);
+  /* outer edge: farthest ring pixel along rays from the centre */
+  const fitE=(cx,cy)=>{const P=[];const maxR=Math.min(W,Hh)*.75;
+    for(let k=0;k<180;k++){const t=k/180*2*Math.PI,ux=Math.cos(t),uy=Math.sin(t);let far=-1,run=0;
+      for(let r=4;r<maxR;r+=.75){const x=Math.round(cx+ux*r),y=Math.round(cy+uy*r);if(x<0||y<0||x>=W||y>=Hh)break;if(cls[y*W+x]){run++;if(run>=2)far=r}else run=0}
+      if(far>0)P.push([cx+ux*far,cy+uy*far])}
+    return P};
+  let ell=null;
+  for(let it=0;it<3;it++){
+    let P=fitE(cx,cy);if(P.length<40)return null;
+    for(let pass=0;pass<3;pass++){
+      /* conic a x²+b xy+c y²+d x+e y=1 around (cx,cy) */
+      const M=new Float64Array(25),v=new Float64Array(5);
+      for(const[x0,y0]of P){const x=x0-cx,y=y0-cy,r=[x*x,x*y,y*y,x,y];for(let a=0;a<5;a++){v[a]+=r[a];for(let c=0;c<5;c++)M[a*5+c]+=r[a]*r[c]}}
+      const A=[...Array(5)].map((_,i)=>[...M.slice(i*5,i*5+5),v[i]]);let bad=false;
+      for(let c=0;c<5;c++){let p=c;for(let r=c+1;r<5;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];if(Math.abs(A[c][c])<1e-15){bad=true;break}for(let r=0;r<5;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<6;k++)A[r][k]-=f*A[c][k]}}
+      if(bad)return null;const[a,b,c,dd,e]=A.map((r,i)=>r[5]/r[i]);
+      const det=4*a*c-b*b;if(det<=0)return null;
+      const x0=(b*e-2*c*dd)/det,y0=(b*dd-2*a*e)/det,F=a*x0*x0+b*x0*y0+c*y0*y0+dd*x0+e*y0-1;
+      const tr=a+c,df=Math.sqrt(((a-c)/2)**2+(b/2)**2),l1=tr/2+df,l2=tr/2-df;if(l1<=0||l2<=0||F>=0)return null;
+      const ang=.5*Math.atan2(b,a-c),v1=[Math.cos(ang),Math.sin(ang)],v2=[-Math.sin(ang),Math.cos(ang)];
+      const q1=a*v1[0]**2+b*v1[0]*v1[1]+c*v1[1]**2,q2=a*v2[0]**2+b*v2[0]*v2[1]+c*v2[1]**2;
+      ell={c:[cx+x0,cy+y0],v1,v2,a1:Math.sqrt(-F/q1),a2:Math.sqrt(-F/q2)};
+      const ex=(p)=>{const dx=p[0]-ell.c[0],dy=p[1]-ell.c[1],u=(dx*v1[0]+dy*v1[1])/ell.a1,w=(dx*v2[0]+dy*v2[1])/ell.a2;return Math.abs(Math.hypot(u,w)-1)*Math.min(ell.a1,ell.a2)};
+      P=P.filter(p=>ex(p)<3);if(P.length<30)return null;
+    }
+    cx=ell.c[0];cy=ell.c[1];
+  }
+  if(Math.min(ell.a1,ell.a2)<25)return null;
+  /* E maps a unit circle (board radius 170) to the ellipse, keeping clockwise = clockwise */
+  let E=[ell.a1*ell.v1[0],ell.a2*ell.v2[0],ell.a1*ell.v1[1],ell.a2*ell.v2[1]];
+  if(E[0]*E[3]-E[1]*E[2]<0){E=[E[0],-E[1],E[2],-E[3]]}
+  const At=(deg,r)=>{const t=deg*Math.PI/180,u=r/170*Math.sin(t),w=-r/170*Math.cos(t);return[ell.c[0]+E[0]*u+E[1]*w,ell.c[1]+E[2]*u+E[3]*w]};
+  const clsAt=(p)=>{let n1=0,n2=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const x=Math.round(p[0])+dx,y=Math.round(p[1])+dy;if(x<0||y<0||x>=W||y>=Hh)continue;const k=cls[y*W+x];if(k===1)n1++;else if(k===2)n2++}return n1>n2&&n1>=3?1:n2>n1&&n2>=3?2:0};
+  /* wires on the double ring: where red turns to green or back */
+  const seq=[];for(let a=0;a<360;a+=.5)seq.push([a,clsAt(At(a,166))]);
+  let last=0,lastA=0;const tr=[];
+  for(const[a,k]of seq.concat(seq.slice(0,40).map(([a,k])=>[a+360,k]))){if(!k)continue;if(last&&k!==last)tr.push(((lastA+a)/2)%360);last=k;lastA=a}
+  if(tr.length<8)return null;
+  let sx=0,sy=0;for(const a of tr){const t=((a-9)%18+18)%18/18*2*Math.PI;sx+=Math.cos(t);sy+=Math.sin(t)}
+  const phi=(Math.atan2(sy,sx)/(2*Math.PI)*18+18)%18;
+  /* which of the 20 positions is 20: a red double, closest to straight up in the picture */
+  let best=null,bd=-2;
+  for(let j=0;j<20;j++){const a0=phi+18*j;if(clsAt(At(a0,166))!==1)continue;const p=At(a0,170),dx=p[0]-ell.c[0],dy=p[1]-ell.c[1],dot=-dy/Math.hypot(dx,dy);if(dot>bd){bd=dot;best=a0}}
+  if(best==null)return null;
+  /* first guess (ellipse), then refine with every wire + the outer edge (perspective) */
+  let src=[],dst=[];
+  for(let k=0;k<20;k++){const b=9+18*k;src.push([166*Math.sin(b*Math.PI/180),-166*Math.cos(b*Math.PI/180)]);dst.push(At(b+best,166))}
+  let Hb=solveHN(src,dst);if(!Hb)return null;
+  for(let it=0;it<3;it++){
+    const s2=[],d2=[];
+    /* wires: sample the ring with the current map and see where the colour actually changes */
+    let lk=0,la=0;for(let a=-9;a<=369;a+=.5){const p=ap(Hb,[166*Math.sin(a*Math.PI/180),-166*Math.cos(a*Math.PI/180)]),k=clsAt(p);if(!k)continue;
+      if(lk&&k!==lk){const m=(la+a)/2,b=Math.round((m-9)/18)*18+9;if(Math.abs(m-b)<6){const q=ap(Hb,[166*Math.sin(m*Math.PI/180),-166*Math.cos(m*Math.PI/180)]);s2.push([166*Math.sin(b*Math.PI/180),-166*Math.cos(b*Math.PI/180)]);d2.push(q)}}lk=k;la=a}
+    /* outer edge every 15 degrees: furthest ring pixel along the board radius */
+    for(let a=0;a<360;a+=15){let far=null;for(let r=150;r<=195;r+=.5){const p=ap(Hb,[r*Math.sin(a*Math.PI/180),-r*Math.cos(a*Math.PI/180)]);if(clsAt(p))far=p}if(far){s2.push([170*Math.sin(a*Math.PI/180),-170*Math.cos(a*Math.PI/180)]);d2.push(far)}}
+    if(s2.length<12)break;const H2=solveHN(s2,d2);if(!H2)break;Hb=H2;
+  }
+  const s=LV.vw/TW;
+  return CALB.map(p=>{const q=ap(Hb,p);return[q[0]*s,q[1]*s]});
+}
+function calibAuto(quiet){
+  if(!LV||LV.state!=='calib')return;
+  const P=autoFind();
+  if(!P||!solveH(P,CALB)||!calOrderOK(P)){LV.autoMsg=quiet?'':'Couldn’t find the board automatically – make sure the whole board is in view and well lit, or tap the four points yourself.';calibUI();return}
+  LV.calPts=P;calibSnap();LV.calSnapped=true;LV.calT=[];for(let k=0;k<4;k++)calibPatch(k);
+  LV.autoMsg='Found the board. Check the numbers match your board (20 is yellow) – drag a point if needed.';calibUI();
 }
 function calibDone(){
   const P=LV.calPts;if(P.length!==4||!solveH(P,CALB))return;
@@ -1641,7 +1794,8 @@ liveEl.addEventListener('click',e=>{
   if(a==='unlink'){linkStop();liveUI();return}
   if(a==='cal'){calibStart();return}
   if(a==='calok'){calibDone();return}
-  if(a==='calreset'){LV.calPts=[];calibUI();return}
+  if(a==='calreset'){LV.calPts=[];LV.calT=[];LV.calSnapped=false;LV.autoMsg='';calibUI();return}
+  if(a==='calauto'){calibAuto();return}
   if(a==='calcancel'){LV.state=LV.calPrev||'watch';liveUI();return}
   if(a==='calphoto'){if(!LV.video)return;const img=grabFull();cam={img,w:LV.vw,h:LV.vh,cal:S.cal?S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]):[],darts:[],max:3,id:Date.now(),step:'cal',calOnly:true,live:true};camOpen();return}
   if(a==='fix'){LV.pick=null;if(camValid())camFix();return}
@@ -1691,7 +1845,7 @@ function saveShared(rec){if(!rec||H.some(x=>x.id===rec.id))return;H.unshift({...
 function onLinkData(m){
   if(!m)return;
   if(LK&&LK.role==='helper'){
-    if(m.t==='state'){JG=m.g;JG.scr=m.scr;if(LV&&LV.helper)helperUI();if(S.scr==='join')render()}
+    if(m.t==='state'){JG=m.g;if(JG)JG.scr=m.scr;if(LV&&LV.helper)helperUI();if(S.scr==='join')render()}
     else if(m.t==='sess')saveShared(m.h);
     else if(m.t==='del'){H=H.filter(x=>x.id!==m.id);store(HK,H);render()}
     return;
@@ -1833,6 +1987,13 @@ async function exportShots(){
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
 
+/* landscape: full screen and turn sideways (Chrome on Android allows this from a tap) */
+async function goLandscape(){
+  try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen()}catch(e){}
+  try{await screen.orientation.lock('landscape');toast('Landscape on – tap Portrait in Settings to go back')}catch(e){toast('Turn your phone sideways – Oche fits the screen either way')}
+  render();
+}
+async function goPortrait(){try{screen.orientation.unlock()}catch(e){}try{if(document.fullscreenElement)await document.exitFullscreen()}catch(e){}render()}
 /* ---------- events ---------- */
 const CFG=(k,f=v=>v)=>v=>{S.cfg[k]=f(v)};
 const bool=v=>v==='true',num=v=>+v;
@@ -1873,6 +2034,10 @@ const A={
   again:()=>{const g=S.g;if(g.chain)startDrill(GUIDE[0].d,GUIDE[0].o,GUIDE);else startDrill(g.cres[0].id,S.cfg.pr[g.cres[0].id]||{})},
   qh:v=>{const[n,m]=v.split('|').map(Number);dart(n,m)},
   undo:()=>undo(),
+  cancelg:()=>{S.modal={t:'cancelg'}},
+  cancelOk:()=>{const pr=S.g&&S.g.type==='practice';S.modal=null;if(LV)liveClose();S.g=null;S.undo=[];lastCam=null;S.scr='setup';S.tab=pr?'practice':'play';if(LK&&LK.role==='host')linkSend({t:'state',g:null});toast(pr?'Practice cancelled':'Match cancelled')},
+  landscape:()=>{goLandscape()},
+  portrait:()=>{goPortrait()},
   k:v=>{if(S.inp.length<3)S.inp=(S.inp+v).replace(/^0+(?=\d)/,'')},
   del:()=>S.inp=S.inp.slice(0,-1),
   q:v=>{S.inp=v;submitTotal()},
