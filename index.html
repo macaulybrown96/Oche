@@ -1096,8 +1096,9 @@ function camClose(){camEl.hidden=true;document.body.style.overflow='';cam=null}
 function camUI(){
   const c=cam,H=camH();let ins,ctrl;
   if(c.step==='cal'){
-    ins=c.cal.length<4?`Line Oche up with your board (${c.cal.length+1} of 4): tap the <b>outer edge of the double ring</b> in the middle of <b>${CALN[c.cal.length]}</b>. Hold and drag to fine-tune.`:'Check the green lines sit on the board’s wires. Drag any blue point to adjust.';
-    ctrl=`<button data-c="calok" class="ok" ${H?'':'disabled'}>Board lines up</button><button data-c="calreset">${!c.live&&!c.fix?'Retake photo':'Start again'}</button><button data-c="cancel">Cancel</button>`;
+    const mir=c.cal.length===4&&!calOrderOK(c.cal);
+    ins=c.cal.length<4?`Line Oche up with your board (${c.cal.length+1} of 4): tap the <b>outer edge of the double ring</b> in the middle of the <b>${CALL[c.cal.length]}</b> segment. Hold and drag to fine-tune.`:mir?'<b style="color:var(--red)">These points look mirrored or out of order.</b> Start again and go 20 → 6 → 3 → 11 (clockwise).':'Check the <b>numbers</b> round the edge match your board (20 is yellow) and the green lines sit on the wires.';
+    ctrl=`<button data-c="calok" class="ok" ${H&&!mir?'':'disabled'}>Board lines up</button><button data-c="calreset">${!c.live&&!c.fix?'Retake photo':'Start again'}</button><button data-c="cancel">Cancel</button>`;
   }else{
     const ds=camDarts(),tot=ds.reduce((a,d)=>a+dval(d),0);
     ins=`Tap where each ${S.g.mode==='dart'?'new ':''}dart enters the board (up to ${c.max}). Hold and drag to adjust. Add a miss for any that missed or bounced out.`;
@@ -1120,6 +1121,7 @@ function camDraw(){
     const P=(r,t)=>ap(H.i,[r*Math.sin(t),-r*Math.cos(t)]);
     for(const r of [R.bi,R.bo,R.ti,R.to,R.di,R.do]){x.beginPath();for(let a=0;a<=90;a++){const p=P(r,a/90*2*Math.PI);a?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1])}x.stroke()}
     for(let s=0;s<20;s++){const t=(s*18-9)*Math.PI/180,p1=P(R.bo,t),p2=P(R.do,t);x.beginPath();x.moveTo(p1[0],p1[1]);x.lineTo(p2[0],p2[1]);x.stroke()}
+    drawNums(x,H.i,u);
   }
   const dot=(p,col,lab)=>{
     x.beginPath();x.arc(p[0],p[1],6*u,0,7);x.fillStyle=col;x.fill();x.lineWidth=2*u;x.strokeStyle='#fff';x.stroke();
@@ -1503,8 +1505,9 @@ function liveDraw(){
     const P=LV.calPts,Hi=P.length===4?solveH(CALB,P):null;
     if(Hi){x.strokeStyle='rgba(52,196,111,.95)';x.lineWidth=1.5*u;const Q=(r,t)=>ap(Hi,[r*Math.sin(t),-r*Math.cos(t)]);
       for(const r of[R.bi,R.bo,R.ti,R.to,R.di,R.do]){x.beginPath();for(let a=0;a<=90;a++){const p=Q(r,a/90*2*Math.PI);a?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1])}x.stroke()}
-      for(let s=0;s<20;s++){const t=(s*18-9)*Math.PI/180,p1=Q(R.bo,t),p2=Q(R.do,t);x.beginPath();x.moveTo(p1[0],p1[1]);x.lineTo(p2[0],p2[1]);x.stroke()}}
-    P.forEach((p,i)=>{x.beginPath();x.arc(p[0],p[1],7*u,0,7);x.fillStyle='#2f7bd8';x.fill();x.lineWidth=2*u;x.strokeStyle='#fff';x.stroke();
+      for(let s=0;s<20;s++){const t=(s*18-9)*Math.PI/180,p1=Q(R.bo,t),p2=Q(R.do,t);x.beginPath();x.moveTo(p1[0],p1[1]);x.lineTo(p2[0],p2[1]);x.stroke()}
+      drawNums(x,Hi,u)}
+    P.forEach((p,i)=>{x.beginPath();x.arc(p[0],p[1],7*u,0,7);x.fillStyle='#2f7bd8';x.fill();x.lineWidth=2*u;x.strokeStyle='#fff';x.stroke();if(Hi)return;
       x.font=`700 ${18*u}px "Barlow Condensed",sans-serif`;x.lineWidth=4*u;x.strokeStyle='#000';x.strokeText(CALL[i],p[0]+9*u,p[1]-9*u);x.fillStyle='#fff';x.fillText(CALL[i],p[0]+9*u,p[1]-9*u)});
     return;
   }
@@ -1512,16 +1515,28 @@ function liveDraw(){
     x.strokeStyle='rgba(52,196,111,.8)';x.lineWidth=1.5*u;
     const P=(r,t)=>ap(LV.Hi,[r*Math.sin(t),-r*Math.cos(t)]);
     for(const r of[R.bo,R.ti,R.to,R.di,R.do]){x.beginPath();for(let a=0;a<=72;a++){const p=P(r,a/72*2*Math.PI);a?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1])}x.stroke()}
+    drawNums(x,LV.Hi,u);
   }
   const sc=liveScores();
   LV.darts.forEach((d,i)=>{if(d.miss||d.out)return;x.beginPath();x.arc(d.x,d.y,7*u,0,7);x.fillStyle='#d7263d';x.fill();x.lineWidth=2*u;x.strokeStyle='#fff';x.stroke();
     x.font=`700 ${20*u}px "Barlow Condensed",sans-serif`;x.lineWidth=4*u;x.strokeStyle='#000';x.strokeText(sc[i].l,d.x+10*u,d.y-10*u);x.fillStyle='#fff';x.fillText(sc[i].l,d.x+10*u,d.y-10*u)});
 }
+/* segment numbers drawn just outside the double ring, so a mis-lined board is obvious */
+function drawNums(x,Hi,u){
+  x.font=`700 ${15*u}px "Barlow Condensed",sans-serif`;x.textAlign='center';x.textBaseline='middle';x.lineWidth=3*u;
+  SEG.forEach((s,i)=>{const t=i*18*Math.PI/180,[px,py]=ap(Hi,[188*Math.sin(t),-188*Math.cos(t)]);x.strokeStyle='#000';x.strokeText(s,px,py);x.fillStyle=s===20?'#ffd34d':'#fff';x.fillText(s,px,py)});
+  x.textAlign='start';x.textBaseline='alphabetic';
+}
+/* the four taps go round clockwise (20, 6, 3, 11); anticlockwise means a mirrored or mixed-up order */
+const calOrderOK=P=>{let a=0;for(let i=0;i<4;i++){const p=P[i],q=P[(i+1)%4];a+=p[0]*q[1]-q[0]*p[1]}return a>0};
 /* ---------- lining up the board on the live picture ---------- */
 function calibStart(){if(!LV||!LV.video)return;LV.calPrev=LV.state;LV.calPts=S.cal?S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]):[];LV.state='calib';LV.cand=null;liveUI();calibBind()}
 function calibUI(){
-  const m=document.getElementById('lmsg'),c=document.getElementById('lctl'),n=LV.calPts.length,ok=n===4&&solveH(LV.calPts,CALB);
-  m.innerHTML=n<4?`Line up the board (${n+1} of 4): tap the <b>outer edge of the double ring</b> in the middle of <b>${CALN[n]}</b>. Hold and drag to fine-tune.`:'Check the green lines sit on the board’s wires. Drag any blue point to adjust.';
+  const m=document.getElementById('lmsg'),c=document.getElementById('lctl'),n=LV.calPts.length,ok=n===4&&solveH(LV.calPts,CALB)&&calOrderOK(LV.calPts);
+  const mir=n===4&&!calOrderOK(LV.calPts);
+  m.innerHTML=n<4?`Line up the board (${n+1} of 4): tap the <b>outer edge of the double ring</b> in the middle of the <b>${CALL[n]}</b> segment – find the number ${CALL[n]} on your board${n===0?' (it may not be at the top if the phone is turned)':''}. Hold and drag to fine-tune.`
+    :mir?'<b style="color:var(--red)">These points look mirrored or out of order.</b> Tap Start again and go 20 → 6 → 3 → 11 (clockwise).'
+    :'Check the <b>numbers</b> round the edge match your board (20 is yellow) and the green lines sit on the wires. Drag any blue point to adjust.';
   c.innerHTML=`<button class="ok" data-l="calok" ${ok?'':'disabled'}>Board lines up</button><button data-l="calreset">Start again</button>${LV.calPrev&&LV.calPrev!=='needcal'&&S.cal?`<button data-l="calcancel">Cancel</button>`:''}<button data-l="close">Close camera</button>`;
   liveDraw();
 }
