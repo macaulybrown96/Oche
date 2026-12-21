@@ -170,6 +170,7 @@ select{font:16px Inter,sans-serif;min-height:44px;padding:0 10px;border-radius:1
 .res{font:600 22px 'Barlow Condensed',sans-serif;margin:0}
 .pbn{color:var(--grn);font-weight:600;margin:4px 0 0}
 .pc.dead{opacity:.4}
+.camrow .lkon{background:var(--grn);color:#fff;border-color:var(--grn)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px}
 .tile{background:var(--pan);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}
 .tile span{font-size:13px;color:var(--mut)}.tile b{font:700 30px/1.1 'Barlow Condensed',sans-serif}.tile small{font-size:12px;color:var(--mut)}
@@ -357,6 +358,7 @@ function endMatch(g,pi){
   else H.unshift({id:g.hid,t:g.hid,type:g.type,title:G.title(g),sets:g.setsN>1,fmt:g.fmt,legsN:g.legs,setsN:g.sets,out:g.out,w:pi,draw:g.draw,
     p:g.p.map(q=>({name:q.name,sc:g.setsN>1?q.St:q.L,avg:G.key?G.key(q):'',s:{...q.s},team:!!q.m})),legs:g.legLog||[],mins:Math.round((Date.now()-g.t0)/60000)});
   H=H.slice(0,300);store(HK,H);
+  if(LK&&LK.role==='host'&&g.type!=='practice')linkSend({t:'sess',h:H[0]});
   S.scr='end';
 }
 /* One dart, from the pad, the photo screen or the live camera. */
@@ -368,7 +370,7 @@ function dart(n,mm){
 }
 function undo(){
   if(!S.undo.length)return;
-  if(S.g&&S.g.done&&S.g.hid){H=H.filter(h=>h.id!==S.g.hid);store(HK,H)}
+  if(S.g&&S.g.done&&S.g.hid){H=H.filter(h=>h.id!==S.g.hid);store(HK,H);if(LK&&LK.role==='host')linkSend({t:'del',id:S.g.hid})}
   if(S.g&&S.g.done&&S.g.type==='practice')pracUnsave(S.g);
   S.g=JSON.parse(S.undo.pop());S.scr='game';S.inp='';S.mod=1;setRO({fat:S.g.fat,fav:S.cfg.fav});toast('Undone');
 }
@@ -789,7 +791,9 @@ function vPlay(){
     <div class="row2"><span>Legs</span>${step('legs',c.legs,legsLbl)}</div>
     <div class="row2"><span>Sets</span>${step('sets',c.sets,c.sets>1?(c.fmt==='best'?'Best of '+c.sets:'First to '+c.sets):'Off')}</div>`)}
   ${c.names.length>1?sec('Who throws first',seg('first',c.first,[['bull',W('bull')],['random','Random'],['choose','First on the list']])+`<h3 style="margin-top:10px">Next leg</h3>`+seg('rot',c.rot,[['alt','Alternate'],['mugs','Mugs away (loser starts)'],['winner','Winner starts']])):''}
-  <button class="big" data-a="go">Game on</button>`;
+  <button class="big" data-a="go">Game on</button>
+  <button class="alt" data-a="join">Join a game</button>
+  <p class="note" style="text-align:center">Join a friend’s game on their phone to share stats – and add your camera if you like.</p>`;
 }
 function vPractice(){
   const c=S.cfg,pr=c.pr;
@@ -886,8 +890,7 @@ function vSettings(){
     `<p class="note" style="margin:8px 0">When saving, Oche keeps every photo you fix and about 1 in 5 others, cropped to the board (about 50 KB each, up to ${MAXSHOTS}). Kept on this device only. ${camN} saved now.</p>
     <div class="seg">${camN?`<button data-a="clrcam">Clear photos</button><button data-a="exportShots">Export photos</button>`:''}${S.cal?`<button data-a="forgetcal">Forget board position</button>`:''}</div>
     <h3 style="margin-top:12px">Camera accuracy (testing)</h3>${accLine('one','One phone')+accLine('two','Two phones')||'<p class="note" style="margin:0 0 6px">Play a few visits with the live camera and the results show here.</p>'}
-    ${(S.acc||[]).length?`<div class="seg"><button data-a="accReset">Reset accuracy</button></div>`:''}
-    <h3 style="margin-top:12px">Second phone</h3><button class="alt" style="margin:0" data-a="helper">Use this phone as a second camera</button>`)}`;
+    ${(S.acc||[]).length?`<div class="seg"><button data-a="accReset">Reset accuracy</button></div>`:''}`)}`;
 }
 /* player cards for each game */
 function pcard(g,q,i){
@@ -932,7 +935,8 @@ function vGame(){
     hint=r?`<span>${esc(nm(p))} needs ${p.rem}:</span>${r.map(d=>`<b>${d}</b>`).join('')}${a?`<span class="alt2">or ${a.join(' ')}</span>`:''}`:g.hints!==false&&p.rem<=170&&g.out!=='straight'?`<span>No checkout from ${p.rem} with ${k} dart${k>1?'s':''}</span>`:`<span>${esc(nm(p))} to throw</span>`;
   }else if(g.type==='practice'){if(h.hint)hint=`<span>Route:</span>${h.hint.map(d=>`<b>${d}</b>`).join('')}`}
   else hint=`<span>${esc(h.name)} to throw${g.type==='cricket'?'':' · '+esc(String(h.big))}${h.info?' · '+esc(h.info):''}</span>`;
-  let pad=`<div class="camrow"><button data-a="live" class="lv">Live camera</button><button data-a="photo">Score from photo</button>${camValid()?`<button data-a="camfix">Wrong? Fix last photo</button>`:''}</div>`;
+  let pad=`<div class="camrow"><button data-a="live" class="lv">Live camera</button><button data-a="photo">Score from photo</button>${camValid()?`<button data-a="camfix">Wrong? Fix last photo</button>`:''}</div>
+    ${g.type!=='practice'?`<div class="camrow"><button data-a="hostlink" class="${peerOn()?'lkon':''}">${peerOn()?(LK.pm==='cam'?'Second camera linked':'Phone linked'):LK&&LK.role==='host'?'Link code '+(LK.code||'…'):'Link a phone'}</button></div>`:''}`;
   if(g.type==='practice'){const q=DR[g.drill].quick?DR[g.drill].quick(g,g.pd):[];if(q.length)pad+=`<div class="quickhit">${q.map(b=>`<button data-a="qh" data-v="${b.n}|${b.m}" class="${b.n===0?'miss':''}">${b.l}</button>`).join('')}</div>`}
   if(g.type==='x01'&&g.mode==='total'){
     const p=g.p[g.cur],can=!!route(p.rem,3,g.out);
@@ -976,11 +980,17 @@ function vModal(){
     <button class="big" data-a="coOk">Confirm</button><button class="alt" data-a="mx">Cancel</button>`;
   }else if(m.t==='dbl'){
     b=`<h2>${m.bust?'Bust – ':''}darts at a double?</h2>${seg('dbl','',[0,1,2,3].map(x=>[x,x]))}<p class="note">Used for checkout %. Turn this off in Settings.</p><button class="alt" data-a="mx">Cancel</button>`;
+  }else if(m.t==='hostlink'){
+    const st=!LK?'Starting…':LK.status==='linked'?(LK.pm==='cam'?'Second camera linked':'Phone linked – stats will be shared'):LK.status==='wait'?'Waiting for the other phone…':LK.status==='error'?'Couldn’t link: '+(LK.err||''):'Connecting…';
+    b=`<h2>Link a phone</h2><p class="note">On the other phone: open Oche → <b>Join a game</b> → enter this code.</p><div class="disp"><span class="n">${LK&&LK.code||'······'}</span></div><p class="lstat ${peerOn()?'on':''}">${esc(st)}</p>
+    <p class="note">Both phones need internet. The other phone sees the live scores and gets this match’s stats when it ends.</p>
+    <button class="big" data-a="mx">Done</button>${LK?`<button class="alt" data-a="unlink">Unlink</button>`:''}`;
   }else if(m.t==='join'){
-    b=`<h2>Second camera</h2><p class="note">Enter the 6-digit code shown on the main phone’s live camera screen.</p>
+    b=`<h2>Join a game</h2><p class="note">Enter the 6-digit code from the other phone (Link a phone on its game screen).</p>
     <div class="disp"><span class="n">${m.code||'&nbsp;'}</span></div>
     <div class="keys">${[1,2,3,4,5,6,7,8,9].map(d=>`<button data-a="jk" data-v="${d}">${d}</button>`).join('')}<button data-a="mx">Cancel</button><button data-a="jk" data-v="0">0</button><button data-a="jdel" aria-label="Delete">⌫</button>
-    <button class="ok" data-a="jgo" ${m.code.length===6?'':'disabled style="opacity:.4"'}>Link</button></div>`;
+    </div><h3 class="note" style="margin-top:12px">How do you want to join?</h3>${seg('jm',m.mode,[['stats','Just link stats'],['cam','Stats + my camera']])}
+    <button class="big" data-a="jgo" ${m.code.length===6?'':'disabled style="opacity:.4"'}>Join</button>`;
   }else if(m.t==='clrcam'){
     b=`<h2>Delete all saved board photos?</h2><p class="note">They’re only on this device. This can’t be undone.</p><button class="big" data-a="clrcamOk">Delete photos</button><button class="alt" data-a="mx">Cancel</button>`;
   }else if(m.t==='delsess'){
@@ -994,9 +1004,9 @@ function render(){
   const g=S.g,inGame=(S.scr==='game'||S.scr==='end')&&g;
   sub.textContent=S.scr==='game'&&g?(g.type==='practice'?'practice':`${GAMES[g.type].title(g)} · ${g.setsN>1?'Set '+g.set+' · ':''}Leg ${g.leg}`):'darts scorer';
   topb.innerHTML=S.scr==='game'?`<button data-a="undo" ${S.undo.length?'':'disabled'}>Undo</button> <button data-a="menu">Menu</button>`:'';
-  const body=S.scr==='sess'?vSess():S.scr==='game'&&g?vGame():S.scr==='end'&&g?vEnd():(tabs()+({play:vPlay,practice:vPractice,stats:vStats,settings:vSettings}[S.tab]||vPlay)());
+  const body=S.scr==='join'?vJoin():S.scr==='sess'?vSess():S.scr==='game'&&g?vGame():S.scr==='end'&&g?vEnd():(tabs()+({play:vPlay,practice:vPractice,stats:vStats,settings:vSettings}[S.tab]||vPlay)());
   app.innerHTML=body+vModal()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');
-  persist();
+  persist();linkState();
 }
 
 
@@ -1237,7 +1247,7 @@ async function liveOpen(helper){
 }
 function liveClose(){
   if(!LV)return;
-  if(LV.helper||LK)linkStop();
+  if(LV.helper&&LK){LK.pm='stats';linkSend({t:'hello',mode:'stats'});S.scr='join'}
   clearTimeout(LV.timer);
   if(LV.stream)LV.stream.getTracks().forEach(t=>t.stop());
   try{LV.wake?.release()}catch(e){}
@@ -1410,7 +1420,7 @@ function liveUI(){
   const chips=arr.length?`<div class="chips">${w==='prev'?'<span class="lab">Last visit</span>':''}${ss.map((d,i)=>`<button class="chip${arr[i].flag?' flag':''}" data-l="pick" data-w="${w}" data-v="${i}" aria-label="Change ${d.l}">${d.l}</button>`).join('')}<span class="chip ctot">= ${st}</span></div>${fixable?'<p class="lstat">Tap a dart to change it.</p>':''}`:'';
   const showD=arr;
   const busy=LV.state==='start'||LV.state==='error';
-  const lk=LK&&LK.role==='host'?(LK.status==='linked'?`<p class="lstat on">Second phone linked</p>`:LK.status==='wait'?`<p class="lstat">On the second phone: open Oche → <b>Use as second camera</b> → enter <b class="code">${LK.code}</b></p>`:LK.status==='error'?`<p class="lstat">Couldn’t link: ${esc(LK.err||'check both phones are online')}</p>`:`<p class="lstat">Connecting…</p>`):'';
+  const lk=LK&&LK.role==='host'?(LK.status==='linked'?`<p class="lstat on">${LK.pm==='cam'?'Second camera linked':'Phone linked (stats only)'}</p>`:LK.status==='wait'?`<p class="lstat">On the other phone: open Oche → <b>Join a game</b> → enter <b class="code">${LK.code}</b></p>`:LK.status==='error'?`<p class="lstat">Couldn’t link: ${esc(LK.err||'check both phones are online')}</p>`:`<p class="lstat">Connecting…</p>`):'';
   const ac=accStats(linked()?'two':'one');
   c.innerHTML=chips+lk+(ac.n?`<p class="lstat">Camera so far (${linked()?'two phones':'one phone'}): ${ac.right}/${ac.n} right${ac.missed?` · ${ac.missed} missed`:''}</p>`:'')+
     (LV.state==='needcal'?`<button class="ok" data-l="cal">Line up board</button>`:'')+
@@ -1467,46 +1477,76 @@ liveEl.addEventListener('click',e=>{
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&LV)liveClose()});
 
-/* ---------- second phone (online link) ----------
+/* ---------- linked phones (online) ----------
    Phones pair with a 6-digit code through PeerJS's free pairing server, then talk
-   directly. The second phone only sends where it saw each dart (board mm). */
-let LK=null,PEND=null,peerLib=null;
-const linked=()=>!!(LK&&LK.status==='linked');
+   directly. The joining phone either adds a second camera (sends where it saw
+   each dart) or just follows the game. Both get the finished session's stats. */
+let LK=null,PEND=null,peerLib=null,JG=null,lkT=0;
+const linked=()=>!!(LK&&LK.status==='linked'&&LK.pm==='cam');
+const peerOn=()=>!!(LK&&LK.status==='linked');
 function loadPeer(){return peerLib||(peerLib=new Promise((res,rej)=>{if(window.Peer)return res(window.Peer);const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';s.onload=()=>res(window.Peer);s.onerror=()=>{peerLib=null;rej(new Error('no connection'))};document.head.appendChild(s)}))}
 const peerOpts=()=>window.OCHE_PEER||{};
 function linkSend(o){try{if(LK&&LK.conn&&LK.conn.open)LK.conn.send(o)}catch(e){}}
-function linkStop(){if(!LK)return;try{LK.conn&&LK.conn.close()}catch(e){}try{LK.peer&&LK.peer.destroy()}catch(e){}LK=null;if(PEND)fuseNow()}
+function linkStop(){if(!LK)return;try{LK.conn&&LK.conn.close()}catch(e){}try{LK.peer&&LK.peer.destroy()}catch(e){}LK=null;if(PEND)fuseNow();linkRefresh()}
+function linkRefresh(){if(LV&&LV.helper)helperUI();else if(LV)liveUI();if(S&&(S.scr==='join'||S.scr==='game'||S.modal&&S.modal.t==='hostlink'))render()}
+/* host: share the scoreboard as it changes (a few times a second at most) */
+function linkState(){if(!LK||LK.role!=='host'||LK.status!=='linked'||!S.g||S.g.type==='practice')return;clearTimeout(lkT);lkT=setTimeout(()=>{const{legLog,vlog,...g}=S.g;linkSend({t:'state',g,scr:S.scr})},150)}
 async function linkHost(){
-  linkStop();LK={role:'host',status:'connecting'};liveUI();
-  let P;try{P=await loadPeer()}catch(e){LK.status='error';LK.err='no internet';liveUI();return}
+  linkStop();LK={role:'host',status:'connecting'};linkRefresh();
+  let P;try{P=await loadPeer()}catch(e){LK.status='error';LK.err='no internet';linkRefresh();return}
   const start=()=>{
     LK.code=String(100000+Math.floor(Math.random()*900000));
     const peer=new P('oche-'+LK.code,peerOpts());LK.peer=peer;
-    peer.on('open',()=>{if(LK){LK.status='wait';liveUI()}});
-    peer.on('connection',c=>{if(!LK)return;LK.conn=c;c.on('open',()=>{if(!LK)return;LK.status='linked';linkSend({t:'hi'});liveUI();toast('Second phone linked')});
-      c.on('data',onLinkData);c.on('close',()=>{if(LK&&LK.conn===c){LK.status='wait';LK.conn=null;liveUI();toast('Second phone disconnected')}})});
-    peer.on('error',e=>{if(!LK)return;if(e.type==='unavailable-id'){peer.destroy();start();return}LK.status='error';LK.err=e.type==='network'||e.type==='server-error'?'check both phones are online':String(e.type||'error');liveUI()});
+    peer.on('open',()=>{if(LK){LK.status='wait';linkRefresh()}});
+    peer.on('connection',c=>{if(!LK)return;LK.conn=c;c.on('open',()=>{if(!LK)return;LK.status='linked';LK.pm=LK.pm||'stats';linkSend({t:'hi'});linkState();linkRefresh()});
+      c.on('data',onLinkData);c.on('close',()=>{if(LK&&LK.conn===c){LK.status='wait';LK.conn=null;LK.pm=null;linkRefresh();toast('Linked phone disconnected');render()}})});
+    peer.on('error',e=>{if(!LK)return;if(e.type==='unavailable-id'){peer.destroy();start();return}LK.status='error';LK.err=e.type==='network'||e.type==='server-error'?'check both phones are online':String(e.type||'error');linkRefresh()});
   };
   start();
 }
-async function linkJoin(code){
-  linkStop();LK={role:'helper',status:'connecting',code};
-  let P;try{P=await loadPeer()}catch(e){LK.status='error';LK.err='no internet';helperUI();return}
+async function linkJoin(code,mode){
+  linkStop();LK={role:'helper',status:'connecting',code,pm:mode};JG=null;
+  let P;try{P=await loadPeer()}catch(e){LK.status='error';LK.err='no internet';linkRefresh();return}
   const peer=new P(undefined,peerOpts());LK.peer=peer;
   peer.on('open',()=>{const c=peer.connect('oche-'+code,{reliable:true});LK.conn=c;
-    c.on('open',()=>{if(LK){LK.status='linked';helperUI()}});c.on('data',onLinkData);
-    c.on('close',()=>{if(LK){LK.status='error';LK.err='the main phone closed the link';helperUI()}})});
-  peer.on('error',e=>{if(!LK)return;LK.status='error';LK.err=e.type==='peer-unavailable'?'code not found – check it on the main phone':'check both phones are online';helperUI()});
+    c.on('open',()=>{if(LK){LK.status='linked';linkSend({t:'hello',mode,name:S.cfg.names[0]||''});linkRefresh()}});c.on('data',onLinkData);
+    c.on('close',()=>{if(LK){LK.status='error';LK.err='the main phone closed the link';linkRefresh()}})});
+  peer.on('error',e=>{if(!LK)return;LK.status='error';LK.err=e.type==='peer-unavailable'?'code not found – check it on the main phone':'check both phones are online';linkRefresh()});
 }
+function saveShared(rec){if(!rec||H.some(x=>x.id===rec.id))return;H.unshift({...rec,shared:true});H=H.slice(0,300);store(HK,H);toast('Session saved to your stats');render()}
 function onLinkData(m){
-  if(!m||!LV)return;
-  if(LK&&LK.role==='helper'){if(m.t==='state'){LK.info=m;helperUI()}return}
+  if(!m)return;
+  if(LK&&LK.role==='helper'){
+    if(m.t==='state'){JG=m.g;JG.scr=m.scr;if(LV&&LV.helper)helperUI();if(S.scr==='join')render()}
+    else if(m.t==='sess')saveShared(m.h);
+    else if(m.t==='del'){H=H.filter(x=>x.id!==m.id);store(HK,H);render()}
+    return;
+  }
+  if(m.t==='hello'){LK.pm=m.mode==='cam'?'cam':'stats';toast(LK.pm==='cam'?'Second camera linked':'Phone linked – stats will be shared');linkState();linkRefresh();return}
+  if(!LV)return;
   if(m.t==='dart'&&Array.isArray(m.b))remoteDart(m.b,+m.q||0);
   else if(m.t==='out'&&Array.isArray(m.b)){
     let best=-1,bd=25;
     LV.darts.forEach((d,i)=>{if(d.miss||d.out)return;const b=ap(LV.Hf,[d.x,d.y]),dd=Math.hypot(b[0]-m.b[0],b[1]-m.b[1]);if(dd<bd){bd=dd;best=i}});
     if(best>=0)liveOut(best);
   }
+}
+/* the joined phone's read-only scoreboard */
+function joinBoard(){
+  if(!JG)return'<p class="note">Waiting for the main phone’s game…</p>';
+  const g=JG;if(!GAMES[g.type])return'';
+  const G=GAMES[g.type],hd=G.head(g);
+  const board=g.type==='cricket'?crBoard(g):`<div class="board">${g.p.map((q,i)=>pcard(g,q,i)).join('')}</div>`;
+  return `<p class="note">${esc(G.title(g))}${g.setsN>1?` · set ${g.set}`:''} · leg ${g.leg}</p>${board}${g.done?`<div class="hint"><span>Game over – the session is in your Stats.</span></div>`:hd.hint?`<div class="hint"><span>${esc(hd.name)} needs ${esc(String(hd.big))}:</span>${hd.hint.map(d=>`<b>${d}</b>`).join('')}</div>`:`<div class="hint"><span>${esc(hd.name)} to throw</span></div>`}`;
+}
+function vJoin(){
+  const st=!LK?'Not linked':LK.status==='linked'?'Linked – following the main phone':LK.status==='error'?'Couldn’t link: '+(LK.err||''):'Linking…';
+  const mine=H.filter(x=>x.shared).slice(0,5);
+  return `<h2>Joined game</h2><p class="lstat ${peerOn()?'on':''}" style="margin-bottom:10px">${esc(st)}</p>
+  ${peerOn()?joinBoard():''}
+  ${mine.length?`<h3 class="sub">Shared sessions</h3><div class="hi">${mine.map(sesRow).join('')}</div>`:''}
+  ${LK&&LK.status==='linked'?`<button class="alt" data-a="joincam">Add my camera too</button>`:''}
+  <button class="alt" data-a="leave">Leave the game</button>`;
 }
 /* Combine the two phones: wait briefly for the other phone's view of the same dart. */
 const FUSE_MS=1300;
@@ -1540,7 +1580,8 @@ function helperUI(){
   if(!LV)return;
   const h=document.getElementById('lhead'),m=document.getElementById('lmsg'),c=document.getElementById('lctl');if(!h)return;
   const st=!LK?'Not linked':LK.status==='linked'?'Linked to the main phone':LK.status==='error'?'Couldn’t link: '+(LK.err||''):'Linking…';
-  h.innerHTML=`<b>Second camera</b> <span class="lstat ${linked()?'on':''}">${esc(st)}</span>`;
+  let sb='';if(JG&&GAMES[JG.type]){const hd=GAMES[JG.type].head(JG);sb=` <span class="lstat">${esc(hd.name)} <b>${esc(String(hd.big))}</b></span>`}
+  h.innerHTML=`<b>Second camera</b> <span class="lstat ${peerOn()?'on':''}">${esc(st)}</span>${sb}`;
   const msgs={start:'Starting camera…',error:'Couldn’t start the camera. Allow camera access for this site and try again.',
     needcal:'Line this phone up with the board too. Put it on a stand at a different angle from the main phone.',
     watch:!LV.ref?'Hold still… getting a clear look at the board.':'Watching the board. Scores show on the main phone.',pull:'Watching the board.'};
@@ -1548,7 +1589,7 @@ function helperUI(){
   const sc=LV.darts.map(d=>d.out?'Out':hit(ap(LV.Hf,[d.x,d.y])).l);
   c.innerHTML=(sc.length?`<div class="chips">${sc.map(l=>`<span class="chip">${l}</span>`).join('')}</div>`:'')+
     (LV.state==='needcal'?`<button class="ok" data-l="cal">Line up board</button>`:`<button data-l="cal">Re-line up board</button>`)+
-    `<button data-l="close">Stop second camera</button>`;
+    `<button data-l="close">Stop my camera</button>`;
   liveDraw();
 }
 
@@ -1645,10 +1686,15 @@ const A={
   forgetcal:()=>{S.cal=null},
   accReset:()=>{S.acc=[]},
   exportShots:()=>{exportShots()},
-  helper:()=>{S.modal={t:'join',code:''}},
+  join:()=>{S.modal={t:'join',code:'',mode:'stats'}},
+  jm:v=>{S.modal.mode=v},
+  hostlink:()=>{S.modal={t:'hostlink'};if(!LK)linkHost()},
+  unlink:()=>{linkStop();S.modal=null},
+  leave:()=>{linkStop();JG=null;S.scr='setup';S.tab='play'},
+  joincam:()=>{if(!LK)return;LK.pm='cam';linkSend({t:'hello',mode:'cam'});liveOpen(true)},
   jk:v=>{if(S.modal.code.length<6)S.modal.code+=v},
   jdel:()=>{S.modal.code=S.modal.code.slice(0,-1)},
-  jgo:()=>{const code=S.modal.code;if(code.length!==6)return;S.modal=null;liveOpen(true).then(()=>{});linkJoin(code)}
+  jgo:()=>{const{code,mode}=S.modal;if(code.length!==6)return;S.modal=null;S.scr='join';linkJoin(code,mode);if(mode==='cam')liveOpen(true)}
 };
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');if(!b||b.disabled||!app.contains(b)&&!topb.contains(b))return;
@@ -1677,7 +1723,7 @@ const start=d=>{
   S.prac=S.prac||{};S.tab=S.tab||'play';S.undo=S.undo||[];S.inp=S.inp||'';S.mod=S.mod||1;S.toast='';S.modal=null;
   if(S.g&&!S.g.type){S.g=null;S.undo=[]}
   if((S.scr==='end'||S.scr==='game')&&!S.g)S.scr='setup';
-  if(S.scr==='hist'||S.scr==='sess')S.scr='setup';
+  if(S.scr==='hist'||S.scr==='sess'||S.scr==='join')S.scr='setup';
   if(S.g){setRO({fat:S.g.fat,fav:S.cfg.fav});if(S.g.vn==null)S.g.vn=1}
   render();countShots();
 };
