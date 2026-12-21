@@ -1644,14 +1644,28 @@ function liveOut(k){
   toast(`Dart fell out – ${was} now scores 0`);
   liveSync();
 }
+/* The camera didn't see a dart: score it by hand, marked where that score is on the board, and take the
+   board as it is now as the new reference so the dart can't be counted again later. */
+function liveAddMissed(n,m){
+  if(!LV||S.g.done||LV.darts.length>=liveMax())return;
+  if(n===0||n===25)m=1;if(n===50)m=2;
+  const l=n===0?'Miss':n===50?'Bull':n===25?'25':(m===3?'T':m===2?'D':'')+n;
+  let pos;
+  if(n===0)pos={miss:true,manual:true};
+  else{const r=n===50?0:n===25?11:m===3?101.8:m===2?165:135,a=n>=25?0:SEG.indexOf(n)*18*Math.PI/180,p=LV.Hi?ap(LV.Hi,[r*Math.sin(a),-r*Math.cos(a)]):[null,null];
+    pos={x:p[0],y:p[1],over:{n,m,l},manual:true}}
+  if(S.cfg.dbg){const id=dbgSave('missed','added by hand',{pts:[],t:null,q:0,refImg:LV.refImg},grabFull(),{final:l,fixed:true,how:'added',dartNo:LV.darts.length+1});if(id)pos.dbgId=id}
+  if(!LV.cand&&!LV.mcand&&LV.pframe){LV.ref=LV.pframe.slice();LV.hiPrev=grabHi()}
+  liveDart(pos);toast(`Added ${l} – counted as a dart the camera missed`);
+}
 /* Score one dart straight away. Remembers the visit so Fix can undo and redo it. */
 function liveDart(pos){
   const g=S.g;
   if(!LV.darts.length){LV.v0=S.undo.length;LV.max0=liveMax();LV.vn=g.vn;LV.id=Date.now();LV.lastV=null;LV.pick=null}
   LV.darts.push(pos);
   if(!pos.miss)LV.frame=grabFull();
-  const d=pos.miss?{n:0,m:1,l:'Miss'}:hit(ap(LV.Hf,[pos.x,pos.y]));
-  if(!pos.miss)accAdd(LV.id,d.l);
+  const d=pos.miss?{n:0,m:1,l:'Miss'}:pos.over?pos.over:hit(ap(LV.Hf,[pos.x,pos.y]));
+  if(pos.manual){if(!pos.miss)accMissed(LV.id,d.l)}else if(!pos.miss)accAdd(LV.id,d.l);
   dart(d.n,d.m);
   liveMark();render();liveSync();
 }
@@ -2178,6 +2192,7 @@ function liveUI(){
   c.innerHTML=chips+lk+(S.cal&&LV.state!=='needcal'&&!busy?`<p class="lstat">${LV.big?'Tap the camera to shrink it.':'Tap the camera box to make it bigger.'}</p>`:'')+(ac.n?`<p class="lstat">Camera so far (${linked()?'two phones':'one phone'}): ${ac.right}/${ac.n} right${ac.missed?` · ${ac.missed} missed`:''}</p>`:'')+
     (LV.state==='needcal'?`<button class="ok" data-l="cal">Line up board</button>`:'')+
     (fixable&&showD.length?`<button data-l="fix">Fix ${w==='prev'?'last visit':'visit'} on photo</button>`:'')+
+    (LV.state==='watch'&&LV.ref&&!S.g.done&&LV.darts.length<liveMax()?`<button data-l="add">Camera missed a dart</button>`:'')+
     (LV.state==='watch'&&LV.ref&&!S.g.done?`<button data-l="miss">Missed the board</button>`:'')+
     (LV.state==='pull'?`<button data-l="clear">Board’s clear</button>`:'')+
     (!busy&&LV.state!=='needcal'?`<button data-l="cal">Re-line up board</button>`:'')+
@@ -2190,13 +2205,13 @@ function liveUI(){
 /* Quick fix: tap a dart, tap its real score. The visit is rescored straight away. */
 function livePickHTML(){
   const p=LV.pick;if(!p)return'';
-  const arr=p.w==='prev'?LV.lastV:LV.darts;if(!arr||!arr[p.i])return'';
-  const cur=liveScores(arr)[p.i].l;
-  return `<div class="pick"><div class="box"><h2>Change dart ${p.i+1} <span class="note">now ${cur}</span></h2>
+  const arr=p.w==='prev'?LV.lastV:LV.darts;if(!p.add&&(!arr||!arr[p.i]))return'';
+  const cur=p.add?'':liveScores(arr)[p.i].l;
+  return `<div class="pick"><div class="box"><h2>${p.add?`Add dart ${LV.darts.length+1} <span class="note">what did it score?</span>`:`Change dart ${p.i+1} <span class="note">now ${cur}</span>`}</h2>
    <div class="mods">${[[1,'Single'],[2,'Double'],[3,'Treble']].map(([m,l])=>`<button data-l="pm" data-v="${m}" class="${p.mod===m?'sel':''}">${l}</button>`).join('')}</div>
    <div class="nums">${Array.from({length:20},(_,i)=>`<button data-l="pn" data-v="${i+1}">${i+1}</button>`).join('')}</div>
    <div class="mods"><button data-l="pn" data-v="25">25</button><button data-l="pn" data-v="50">Bull</button><button data-l="pn" data-v="0">Miss</button></div>
-   <button class="alt" data-l="fix">Move it on the photo instead</button><button class="alt" data-l="pcancel">Cancel</button></div></div>`;
+   ${p.add?'':'<button class="alt" data-l="fix">Move it on the photo instead</button>'}<button class="alt" data-l="pcancel">Cancel</button></div></div>`;
 }
 function liveSet(w,i,n,m){
   const arr=w==='prev'?LV.lastV:LV.darts;if(!arr||!arr[i])return;
@@ -2218,7 +2233,8 @@ liveEl.addEventListener('click',e=>{
   const b=e.target.closest('[data-l]');if(!b||!LV)return;const a=b.dataset.l;
   if(a==='pick'){LV.pick={w:b.dataset.w,i:+b.dataset.v,mod:1};liveUI();return}
   if(a==='pm'){LV.pick.mod=LV.pick.mod===+b.dataset.v?1:+b.dataset.v;liveUI();return}
-  if(a==='pn'){const p=LV.pick;LV.pick=null;liveSet(p.w,p.i,+b.dataset.v,p.mod);liveUI();return}
+  if(a==='pn'){const p=LV.pick;LV.pick=null;if(p.add)liveAddMissed(+b.dataset.v,p.mod);else liveSet(p.w,p.i,+b.dataset.v,p.mod);liveUI();return}
+  if(a==='add'){if(!S.g.done&&LV.darts.length<liveMax()){LV.pick={add:true,mod:1};liveUI()}return}
   if(a==='pcancel'){LV.pick=null;liveUI();return}
   if(a==='close'){liveClose();return}
   if(a==='link'){linkHost();return}
@@ -2365,6 +2381,8 @@ function accAdd(id,l){
   if(!r){r={id,m:linked()?'two':'one',a:[],f:[]};S.acc.push(r);if(S.acc.length>1000)S.acc.shift()}
   r.a.push(l);r.f.push(l);
 }
+/* a dart the camera never saw, added by hand: counts as one it missed */
+function accMissed(id,l){S.acc=S.acc||[];let r=S.acc.find(r=>r.id===id);if(!r){r={id,m:linked()?'two':'one',a:[],f:[]};S.acc.push(r);if(S.acc.length>1000)S.acc.shift()}r.f.push(l)}
 function accFix(id,ds){const r=(S.acc||[]).find(r=>r.id===id);if(r)r.f=ds.map(d=>d.l).filter(l=>l!=='Miss'&&l!=='Out')}
 function accStats(m){
   let right=0,wrong=0,missed=0,n=0;
@@ -2391,13 +2409,13 @@ const DBG={
 };
 function dbgCount(){DBG.count().then(n=>{dbgN=n||0;if(S&&S.scr==='setup'&&S.tab==='settings')render()})}
 const jpg=(cv,max=720)=>new Promise(res=>{if(!cv)return res(null);const k=Math.min(1,max/Math.max(cv.width,cv.height)),c=document.createElement('canvas');c.width=Math.round(cv.width*k);c.height=Math.round(cv.height*k);c.getContext('2d').drawImage(cv,0,0,c.width,c.height);c.toBlob(b=>res(b),'image/jpeg',.78)});
-function dbgSave(kind,reason,c,after){
+function dbgSave(kind,reason,c,after,extra){
   if(!S.cfg.dbg||!LV)return null;
   const id=Date.now()*1000+Math.floor(Math.random()*1000),pw=LV.pw;
   const step=Math.max(1,Math.ceil(c.pts.length/1500)),blob=[];for(let i=0;i<c.pts.length;i+=step){const j=c.pts[i];blob.push([j%pw,(j/pw|0)])}
   const lbl=c.t&&LV.Hf?hit(ap(LV.Hf,c.t)).l:'';
   const meta={id,t:Date.now(),kind,reason,auto:lbl,final:kind==='dart'?lbl:null,fixed:false,vw:LV.vw,vh:LV.vh,pw,ph:LV.ph,cal:S.cal,tip:c.t,q:c.q,n:c.pts.length,big:c.pts.big||0,area:LV.area,thr:thr(),nz:LV.nz,
-    board:S.cfg.board,game:S.g?S.g.type:null,blob,helper:!!LV.helper,moves:LV.moves||0};
+    board:S.cfg.board,game:S.g?S.g.type:null,blob,helper:!!LV.helper,moves:LV.moves||0,rej:LV.rej||0,...(extra||{})};
   Promise.all([jpg(c.refImg),jpg(after)]).then(([b,a])=>DBG.put({...meta,before:b,after:a})).then(()=>DBG.trim()).then(dbgCount);
   return id;
 }
