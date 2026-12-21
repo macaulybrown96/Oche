@@ -1571,7 +1571,7 @@ function calibUI(){
     :mir?'<b style="color:var(--red)">These points look mirrored or out of order.</b> Tap Start again and go 20 → 6 → 3 → 11 (clockwise).'
     :'Check the <b>numbers</b> round the edge match your board (20 is yellow) and the green lines sit on the wires. Drag any blue point to adjust.';
   if(LV.autoMsg&&!mir)m.innerHTML=esc(LV.autoMsg)+(n<4?' '+m.innerHTML:'');
-  c.innerHTML=`<button class="ok" data-l="calok" ${ok?'':'disabled'}>Board lines up</button><button data-l="calauto">Find board automatically</button><button data-l="calreset">Start again</button>${LV.calPrev&&LV.calPrev!=='needcal'&&S.cal?`<button data-l="calcancel">Cancel</button>`:''}<button data-l="close">Close camera</button>`;
+  c.innerHTML=`<button class="ok" data-l="calok" ${ok?'':'disabled'}>Board lines up</button>${n===4&&ok?`<button data-l="calrot" data-v="-1">◀ Rotate</button><button data-l="calrot" data-v="1">Rotate ▶</button>`:''}<button data-l="calauto">Find board automatically</button><button data-l="calreset">Start again</button>${LV.calPrev&&LV.calPrev!=='needcal'&&S.cal?`<button data-l="calcancel">Cancel</button>`:''}<button data-l="close">Close camera</button>`;
   liveDraw();
 }
 function calibBind(){
@@ -1606,7 +1606,7 @@ function calibSnap(){
     const prof=[];for(let r=150;r<=192;r+=.5){const q=ap(Hi,[r*ux,r*uy]);prof.push([r,at(q[0],q[1])])}
     for(let k=2;k<prof.length-2;k++){const[r,v]=prof[k];if(v==null||prof[k-2][1]==null||prof[k+2][1]==null)continue;
       const gr=Math.abs(prof[k+2][1]-prof[k-2][1])*Math.exp(-((r-R.do)**2)/(2*36));if(gr>bs){bs=gr;best=r}}
-    if(best==null||bs<12)return p;
+    if(best==null||bs<12||Math.abs(best-R.do)>3.5)return p; /* only the outer double edge, never the inner one */
     const q=ap(Hi,[best*ux,best*uy]);return Math.hypot(q[0]-p[0],q[1]-p[1])*s<14?q:p;
   });
 }
@@ -1645,10 +1645,20 @@ function solveHN(src,dst){const M=new Float64Array(64),v=new Float64Array(8);
 function autoFind(){
   if(!LV||!LV.video)return null;
   tgrab();const W=TW,Hh=LV.th,d=LV.tcx.getImageData(0,0,W,Hh).data,cls=new Uint8Array(W*Hh);
-  /* 1 = red, 2 = green */
+  /* rings = strongly coloured pixels of any colour; the board's two ring colours are found from the picture
+     (red/green, red/black, blue/red ...). Black/white/cream singles are low-saturation and ignored. */
+  const hue=new Int16Array(cls.length).fill(-1),hist=new Float64Array(36);
   for(let i=0,j=0;i<cls.length;i++,j+=4){const r=d[j],g=d[j+1],b=d[j+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b),s=mx?(mx-mn)/mx:0;if(s<.35||mx<45)continue;
     let hh;if(mx===r)hh=60*(((g-b)/(mx-mn))%6);else if(mx===g)hh=60*((b-r)/(mx-mn)+2);else hh=60*((r-g)/(mx-mn)+4);if(hh<0)hh+=360;
-    if(hh<18||hh>335)cls[i]=1;else if(hh>80&&hh<175)cls[i]=2}
+    hue[i]=hh|0;hist[(hh/10|0)%36]+=s}
+  /* two strongest hue peaks at least 40 degrees apart */
+  const sm=[...hist].map((v,i)=>v+.5*hist[(i+35)%36]+.5*hist[(i+1)%36]);
+  let p1=0;for(let i=1;i<36;i++)if(sm[i]>sm[p1])p1=i;
+  let p2=-1;for(let i=0;i<36;i++){const dd=Math.min(Math.abs(i-p1),36-Math.abs(i-p1));if(dd<4)continue;if(p2<0||sm[i]>sm[p2])p2=i}
+  const hd=(a,b)=>{const x=Math.abs(a-b)%360;return Math.min(x,360-x)};
+  const H1=p1*10+5,H2=p2>=0?p2*10+5:-999,two=p2>=0&&sm[p2]>sm[p1]*.15;
+  /* only one ring colour (e.g. red rings with black/white everywhere else): the other class is "dark" ring parts */
+  for(let i=0;i<cls.length;i++){const hh=hue[i];if(hh<0)continue;const d1=hd(hh,H1),d2=two?hd(hh,H2):999;if(d1<=d2&&d1<35)cls[i]=1;else if(d2<35)cls[i]=2}
   let xs=[],ys=[];for(let i=0;i<cls.length;i+=2)if(cls[i]){xs.push(i%W);ys.push(i/W|0)}
   if(xs.length<200)return null;
   const med=a=>{const s=a.slice().sort((p,q)=>p-q);return s[s.length>>1]};
@@ -1685,7 +1695,10 @@ function autoFind(){
   let E=[ell.a1*ell.v1[0],ell.a2*ell.v2[0],ell.a1*ell.v1[1],ell.a2*ell.v2[1]];
   if(E[0]*E[3]-E[1]*E[2]<0){E=[E[0],-E[1],E[2],-E[3]]}
   const At=(deg,r)=>{const t=deg*Math.PI/180,u=r/170*Math.sin(t),w=-r/170*Math.cos(t);return[ell.c[0]+E[0]*u+E[1]*w,ell.c[1]+E[2]*u+E[3]*w]};
-  const clsAt=(p)=>{let n1=0,n2=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const x=Math.round(p[0])+dx,y=Math.round(p[1])+dy;if(x<0||y<0||x>=W||y>=Hh)continue;const k=cls[y*W+x];if(k===1)n1++;else if(k===2)n2++}return n1>n2&&n1>=3?1:n2>n1&&n2>=3?2:0};
+  /* one-colour rings (e.g. red and black): dark ring parts count as the second colour */
+  const lum=i=>(d[i*4]*3+d[i*4+1]*6+d[i*4+2])/10;
+  const clsAt=(p)=>{let n1=0,n2=0,dk=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const x=Math.round(p[0])+dx,y=Math.round(p[1])+dy;if(x<0||y<0||x>=W||y>=Hh)continue;const i=y*W+x,k=cls[i];if(k===1)n1++;else if(k===2)n2++;else if(!two&&lum(i)<70)dk++}
+    if(!two)n2=dk;return n1>n2&&n1>=3?1:n2>n1&&n2>=3?2:0};
   /* wires on the double ring: where red turns to green or back */
   const seq=[];for(let a=0;a<360;a+=.5)seq.push([a,clsAt(At(a,166))]);
   let last=0,lastA=0;const tr=[];
@@ -1695,7 +1708,7 @@ function autoFind(){
   const phi=(Math.atan2(sy,sx)/(2*Math.PI)*18+18)%18;
   /* which of the 20 positions is 20: a red double, closest to straight up in the picture */
   let best=null,bd=-2;
-  for(let j=0;j<20;j++){const a0=phi+18*j;if(clsAt(At(a0,166))!==1)continue;const p=At(a0,170),dx=p[0]-ell.c[0],dy=p[1]-ell.c[1],dot=-dy/Math.hypot(dx,dy);if(dot>bd){bd=dot;best=a0}}
+  for(let j=0;j<20;j++){const a0=phi+18*j,p=At(a0,170),dx=p[0]-ell.c[0],dy=p[1]-ell.c[1],dot=-dy/Math.hypot(dx,dy);if(dot>bd){bd=dot;best=a0}}
   if(best==null)return null;
   /* first guess (ellipse), then refine with every wire + the outer edge (perspective) */
   let src=[],dst=[];
@@ -1707,7 +1720,8 @@ function autoFind(){
     let lk=0,la=0;for(let a=-9;a<=369;a+=.5){const p=ap(Hb,[166*Math.sin(a*Math.PI/180),-166*Math.cos(a*Math.PI/180)]),k=clsAt(p);if(!k)continue;
       if(lk&&k!==lk){const m=(la+a)/2,b=Math.round((m-9)/18)*18+9;if(Math.abs(m-b)<6){const q=ap(Hb,[166*Math.sin(m*Math.PI/180),-166*Math.cos(m*Math.PI/180)]);s2.push([166*Math.sin(b*Math.PI/180),-166*Math.cos(b*Math.PI/180)]);d2.push(q)}}lk=k;la=a}
     /* outer edge every 15 degrees: furthest ring pixel along the board radius */
-    for(let a=0;a<360;a+=15){let far=null;for(let r=150;r<=195;r+=.5){const p=ap(Hb,[r*Math.sin(a*Math.PI/180),-r*Math.cos(a*Math.PI/180)]);if(clsAt(p))far=p}if(far){s2.push([170*Math.sin(a*Math.PI/180),-170*Math.cos(a*Math.PI/180)]);d2.push(far)}}
+    const col=p=>{let n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const x=Math.round(p[0])+dx,y=Math.round(p[1])+dy;if(x>=0&&y>=0&&x<W&&y<Hh&&cls[y*W+x])n++}return n>=3};
+    for(let a=0;a<360;a+=15){let far=null;for(let r=150;r<=195;r+=.5){const p=ap(Hb,[r*Math.sin(a*Math.PI/180),-r*Math.cos(a*Math.PI/180)]);if(col(p))far=p}if(far){s2.push([170*Math.sin(a*Math.PI/180),-170*Math.cos(a*Math.PI/180)]);d2.push(far)}}
     if(s2.length<12)break;const H2=solveHN(s2,d2);if(!H2)break;Hb=H2;
   }
   const s=LV.vw/TW;
@@ -1718,7 +1732,7 @@ function calibAuto(quiet){
   const P=autoFind();
   if(!P||!solveH(P,CALB)||!calOrderOK(P)){LV.autoMsg=quiet?'':'Couldn’t find the board automatically – make sure the whole board is in view and well lit, or tap the four points yourself.';calibUI();return}
   LV.calPts=P;calibSnap();LV.calSnapped=true;LV.calT=[];for(let k=0;k<4;k++)calibPatch(k);
-  LV.autoMsg='Found the board. Check the numbers match your board (20 is yellow) – drag a point if needed.';calibUI();
+  LV.autoMsg='Found the board. Check the numbers match your board (20 is yellow). If they’re turned, use Rotate; drag a point to fine-tune.';calibUI();
 }
 function calibDone(){
   const P=LV.calPts;if(P.length!==4||!solveH(P,CALB))return;
@@ -1796,6 +1810,8 @@ liveEl.addEventListener('click',e=>{
   if(a==='calok'){calibDone();return}
   if(a==='calreset'){LV.calPts=[];LV.calT=[];LV.calSnapped=false;LV.autoMsg='';calibUI();return}
   if(a==='calauto'){calibAuto();return}
+  if(a==='calrot'){const H0=solveH(CALB,LV.calPts);if(!H0)return;const t=+b.dataset.v*18*Math.PI/180,c=Math.cos(t),s=Math.sin(t);
+    LV.calPts=CALB.map(([x,y])=>ap(H0,[x*c-y*s,x*s+y*c]));LV.calT=[];for(let k=0;k<4;k++)calibPatch(k);LV.autoMsg='Rotated one segment. Check 20 (yellow) is on your board’s 20.';calibUI();return}
   if(a==='calcancel'){LV.state=LV.calPrev||'watch';liveUI();return}
   if(a==='calphoto'){if(!LV.video)return;const img=grabFull();cam={img,w:LV.vw,h:LV.vh,cal:S.cal?S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]):[],darts:[],max:3,id:Date.now(),step:'cal',calOnly:true,live:true};camOpen();return}
   if(a==='fix'){LV.pick=null;if(camValid())camFix();return}
