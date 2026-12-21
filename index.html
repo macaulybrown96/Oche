@@ -1049,7 +1049,7 @@ function render(){
 
 
 /* ---------- photo scoring ---------- */
-const R={bi:6.35,bo:15.9,ti:99,to:107,di:162,do:170};
+const R={bi:6.85,bo:16.4,ti:97.2,to:106.4,di:160.2,do:170};
 const SEG=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
 const CALB=[[0,-170],[170,0],[0,170],[-170,0]],CALN=['20 (top)','6 (right)','3 (bottom)','11 (left)'],CALL=['20','6','3','11'];
 const camEl=document.getElementById('cam'),fileEl=document.getElementById('camfile');
@@ -1299,6 +1299,7 @@ async function camAttach(s){
   let cp={};try{cp=LV.track.getCapabilities?.()||{}}catch(e){}
   LV.zcap=cp.zoom&&cp.zoom.max>cp.zoom.min?cp.zoom:null;try{LV.zoom=LV.track.getSettings?.().zoom}catch(e){}
   if(LV.zcap&&S.cfg.zoom)await camZoom(S.cfg.zoom,true);
+  else if(LV.zcap&&LV.zcap.max>=1.2&&LV.zcap.min<=1.2){S.cal=null;await camZoom(1.2,true)} /* default 1.2×: the board fills more of the picture; any old line-up was at another zoom */
 }
 async function camZoom(z,quiet){
   const c=LV&&LV.zcap;if(!c)return;z=Math.max(c.min,Math.min(c.max,z));
@@ -1656,7 +1657,7 @@ function calibBind(){
     drag=best;try{o.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault();move(e)});
   o.addEventListener('pointermove',move);
   const up=()=>{if(drag==null)return;const i=drag;drag=null;lp.style.display='none';if(!LV||LV.state!=='calib')return;LV.calDrag=false;
-    if(LV.calPts.length===4&&(LV.calNew||!LV.calSnapped)){calibSnap();LV.calSnapped=true}
+    if(LV.calPts.length===4&&(LV.calNew||!LV.calSnapped)){if(!calibFit())calibSnap();LV.calSnapped=true}
     calibPatch(i);if(LV.calPts.length===4)for(let k=0;k<4;k++)calibPatch(k);calibUI()};
   o.addEventListener('pointerup',up);o.addEventListener('pointercancel',up);
   /* keep the magnifier fresh while holding still */
@@ -1739,6 +1740,155 @@ function calibFollow(){
     const nx=(bx+sx+t.off[0])/s,ny=(by+sy+t.off[1])/s;if(Math.hypot(nx-p[0],ny-p[1])*s>.35){LV.calPts[i]=[nx,ny];moved=true}});
   if(moved)liveDraw();
 }
+/* ---------- board finder v2 ----------
+   1) the 20 segment edges all point at the bull: every strong edge votes along its line, the bull gets the most votes;
+   2) rays from the bull find the double and treble rings (two thin coloured bands, treble ≈ 0.63 of the way out);
+   3) an ellipse through the double ring + the bull fix the tilt; the light/dark singles fix the turn (20 = dark, nearest the top);
+   4) a full fit to every ring edge and segment edge (Gauss–Newton) pins it to well under a millimetre. */
+const BR={ti:97.2,to:106.4,di:160.2,do:169.4,bo:16.4};
+function pxRGB(d,W,Hh,x,y,o){if(!(x>=0&&y>=0&&x<W-1&&y<Hh-1))return false;const x0=x|0,y0=y|0,fx=x-x0,fy=y-y0,i=(y0*W+x0)*4,j=i+W*4;
+  for(let c=0;c<3;c++)o[c]=(d[i+c]*(1-fx)+d[i+4+c]*fx)*(1-fy)+(d[j+c]*(1-fx)+d[j+4+c]*fx)*fy;return true}
+function lumImg(d,W,Hh){const L=new Float32Array(W*Hh);for(let i=0,j=0;i<L.length;i++,j+=4)L[i]=.3*d[j]+.59*d[j+1]+.11*d[j+2];return L}
+/* bull = the point most edges point at */
+function findBull(d,W,Hh){
+  const L=lumImg(d,W,Hh),A=new Float32Array(W*Hh),E=[];
+  let gs=[];
+  for(let y=1;y<Hh-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;
+    const gx=(L[i+1-W]+2*L[i+1]+L[i+1+W])-(L[i-1-W]+2*L[i-1]+L[i-1+W]),gy=(L[i+W-1]+2*L[i+W]+L[i+W+1])-(L[i-W-1]+2*L[i-W]+L[i-W+1]);
+    const m=Math.hypot(gx,gy);if(m>60)E.push(x,y,gx/m,gy/m,m)}
+  /* keep only edges that are locally straight-ish strong ones: cap count for speed */
+  const n=E.length/5,step=Math.max(1,Math.floor(n/25000)),Lm=Math.max(W,Hh)*.6;
+  for(let k=0;k<n;k+=step){const x=E[k*5],y=E[k*5+1],dx=-E[k*5+3],dy=E[k*5+2];
+    for(const sg of[1,-1]){let px=x,py=y;for(let t=0;t<Lm;t++){px+=dx*sg;py+=dy*sg;const ix=px|0,iy=py|0;if(ix<0||iy<0||ix>=W||iy>=Hh)break;A[iy*W+ix]++}}}
+  /* smooth a little and take the best peak */
+  let best=-1,bx=0,by=0;
+  for(let y=2;y<Hh-2;y++)for(let x=2;x<W-2;x++){let s=0;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)s+=A[(y+dy)*W+x+dx];if(s>best){best=s;bx=x;by=y}}
+  /* least-squares point nearest the supporting lines, then check they come from all round */
+  let c=[bx,by],sup=0,bins=new Uint8Array(36);
+  for(const tol of[4,2.5,1.5]){let a=0,b=0,cc=0,e=0,f=0;sup=0;bins.fill(0);
+    for(let k=0;k<n;k+=step){const x=E[k*5],y=E[k*5+1],nx=E[k*5+2],ny=E[k*5+3];const dd=(x-c[0])*nx+(y-c[1])*ny,r=Math.hypot(x-c[0],y-c[1]);
+      if(Math.abs(dd)>tol||r<4)continue;a+=nx*nx;b+=nx*ny;cc+=ny*ny;const w=nx*x+ny*y;e+=nx*w;f+=ny*w;sup++;bins[((Math.atan2(y-c[1],x-c[0])/Math.PI*18+36)|0)%36]=1}
+    const dt=a*cc-b*b;if(sup<20||Math.abs(dt)<1e-6)break;c=[(cc*e-b*f)/dt,(a*f-b*e)/dt]}
+  return{c,sup,spread:bins.reduce((s,v)=>s+v,0),L};
+}
+/* conic a x²+bxy+cy²+dx+ey=1 around o; distance along the ray from o */
+function conicFit(P,o,idx){const M=new Float64Array(25),v=new Float64Array(5);
+  for(const k of idx){const x=P[k][0]-o[0],y=P[k][1]-o[1],r=[x*x,x*y,y*y,x,y];for(let a=0;a<5;a++){v[a]+=r[a];for(let c=0;c<5;c++)M[a*5+c]+=r[a]*r[c]}}
+  const A=[...Array(5)].map((_,i)=>[...M.slice(i*5,i*5+5),v[i]]);
+  for(let c=0;c<5;c++){let p=c;for(let r=c+1;r<5;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];if(Math.abs(A[c][c])<1e-18)return null;for(let r=0;r<5;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<6;k++)A[r][k]-=f*A[c][k]}}
+  const k=A.map((r,i)=>r[5]/r[i]);if(4*k[0]*k[2]-k[1]*k[1]<=0)return null;return k}
+function conicT(k,ux,uy){const a=k[0]*ux*ux+k[1]*ux*uy+k[2]*uy*uy,b=k[3]*ux+k[4]*uy,D=b*b+4*a;if(a<=0||D<0)return NaN;return(-b+Math.sqrt(D))/(2*a)}
+function conicRansac(P,o,tol){
+  if(P.length<12)return null;let best=null,bn=0;const n=P.length;
+  const res=(k,p)=>{const x=p[0]-o[0],y=p[1]-o[1],r=Math.hypot(x,y);return Math.abs(conicT(k,x/r,y/r)-r)};
+  let seed=12345;const rnd=()=>(seed=(seed*1103515245+12345)&0x7fffffff)/0x7fffffff;
+  for(let it=0;it<300;it++){const s=new Set();while(s.size<5)s.add(Math.floor(rnd()*n));const k=conicFit(P,o,[...s]);if(!k)continue;
+    let c=0;for(const p of P)if(res(k,p)<tol)c++;if(c>bn){bn=c;best=k}}
+  if(!best)return null;
+  for(let pass=0;pass<3;pass++){const idx=[];P.forEach((p,i)=>{if(res(best,p)<tol)idx.push(i)});if(idx.length<10)return null;const k=conicFit(P,o,idx);if(!k)return null;best=k;bn=idx.length}
+  return{k:best,n:bn};
+}
+/* thin coloured bands along rays from the bull: treble + double (outer edges at 106.4 and 169.4 → ratio ≈ 0.63) */
+function ringRays(d,W,Hh,c){
+  const D=[],T=[],o=[0,0,0],maxR=Math.max(W,Hh);
+  const sat=(x,y)=>{if(!pxRGB(d,W,Hh,x,y,o))return -1;const mx=Math.max(o[0],o[1],o[2]),mn=Math.min(o[0],o[1],o[2]);return mx>45&&(mx-mn)/mx>.33?1:0};
+  for(let k=0;k<720;k++){const t=k/720*2*Math.PI,ux=Math.cos(t),uy=Math.sin(t),runs=[];let s=-1,open=false;
+    for(let r=3;r<maxR;r+=.6){const v=sat(c[0]+ux*r,c[1]+uy*r);if(v<0){open=s>=0;break}if(v){if(s<0)s=r}else if(s>=0){runs.push([s,r]);s=-1}}
+    const thin=runs.filter(([a,b])=>b-a>=1.2&&b-a<=Math.max(5,.2*b));
+    let best=null;
+    for(const A of thin)for(const B of thin){if(B[1]>=A[0])continue;const q=B[1]/A[1];if(q<.5||q>.77)continue;
+      /* band widths: 9 mm each, so the double's is about (A/B) times the treble's – allow a lot */
+      const wa=A[1]-A[0],wb=B[1]-B[0];if(wa>wb*4+2||wb>wa*3+2)continue;
+      if(!best||A[1]<best[0][1])best=[A,B]}
+    if(best){D.push([c[0]+ux*best[0][1],c[1]+uy*best[0][1]]);T.push([c[0]+ux*best[1][1],c[1]+uy*best[1][1]])}}
+  return{D,T};
+}
+function rectifyR(k,o,rad){
+  const[a,b,c,d,e]=k,[ox,oy]=o,l1=-d/2,l2=-e/2;
+  const C=[[a,b/2,d/2],[b/2,c,e/2],[d/2,e/2,-1]],Pi=[[1,0,0],[0,1,0],[-l1,-l2,1]];
+  const mul=(A,B)=>A.map((r,i)=>B[0].map((_,j)=>r.reduce((s,_,kk)=>s+A[i][kk]*B[kk][j],0))),T=A=>A[0].map((_,j)=>A.map(r=>r[j]));
+  const Cp=mul(mul(T(Pi),C),Pi),f=Cp[2][2];if(!(f<0))return null;
+  const q11=Cp[0][0]/-f,q12=Cp[0][1]/-f,q22=Cp[1][1]/-f,tr=q11+q22,dt=q11*q22-q12*q12;if(dt<=0||tr<=0)return null;const sd=Math.sqrt(dt),tt=Math.sqrt(tr+2*sd);
+  const K=[[(q11+sd)/tt*rad,q12/tt*rad],[q12/tt*rad,(q22+sd)/tt*rad]];
+  const kd=K[0][0]*K[1][1]-K[0][1]*K[1][0],Ki=[[K[1][1]/kd,-K[0][1]/kd,0],[-K[1][0]/kd,K[0][0]/kd,0],[0,0,1]];
+  const M=mul([[1,0,ox],[0,1,oy],[0,0,1]],mul(Pi,Ki)),s=M[2][2];
+  return[M[0][0]/s,M[0][1]/s,M[0][2]/s,M[1][0]/s,M[1][1]/s,M[1][2]/s,M[2][0]/s,M[2][1]/s,1];
+}
+const hmul=(A,B)=>{const r=[];for(let i=0;i<3;i++)for(let j=0;j<3;j++)r.push(A[i*3]*B[j]+A[i*3+1]*B[3+j]+A[i*3+2]*B[6+j]);return r.map(v=>v/r[8])};
+const hrot=deg=>{const t=deg*Math.PI/180,c=Math.cos(t),s=Math.sin(t);return[c,-s,0,s,c,0,0,0,1]};
+const bpt=(r,deg)=>{const t=deg*Math.PI/180;return[r*Math.sin(t),-r*Math.cos(t)]};
+/* full fit: every ring edge (along the radius) and segment edge (across it) near where the current map puts them */
+function boardRefine(d,W,Hh,H,its,opt){
+  opt=opt||{};const o=[0,0,0],cs=new Float32Array(3*81);let n=0,res=99,inl=0;
+  const circ=[BR.ti,BR.to,BR.di,BR.do],obs=[];
+  for(let it=0;it<its;it++){
+    obs.length=0;
+    const srch=(b,u,win,sig)=>{const q=ap(H,b);let m=0,k=0;const N=Math.min(40,Math.ceil(win/.5));
+      for(let j=-N;j<=N;j++){if(!pxRGB(d,W,Hh,q[0]+u[0]*j*.5,q[1]+u[1]*j*.5,o))return null;cs[k*3]=o[0];cs[k*3+1]=o[1];cs[k*3+2]=o[2];k++}
+      let bi=-1,bv=0,bg=0;const g=new Float32Array(k);
+      for(let j=1;j<k-1;j++){g[j]=Math.hypot(cs[j*3+3]-cs[j*3-3],cs[j*3+4]-cs[j*3-2],cs[j*3+5]-cs[j*3-1]);const t=(j-N)*.5,v=g[j]*Math.exp(-t*t/(2*sig*sig));if(v>bv){bv=v;bi=j;bg=g[j]}}
+      if(bi<2||bi>k-3||bg<(opt.thr||28))return null;
+      const a=g[bi-1],b0=g[bi],c=g[bi+1],den=a-2*b0+c,sub=den<0?Math.max(-.5,Math.min(.5,.5*(a-c)/den)):0,t=(bi-N+sub)*.5;
+      return[q[0]+u[0]*t,q[1]+u[1]*t]};
+    const sc=(b,dir)=>{const p=ap(H,[b[0]+dir[0],b[1]+dir[1]]),m=ap(H,[b[0]-dir[0],b[1]-dir[1]]),v=[p[0]-m[0],p[1]-m[1]],l=Math.hypot(v[0],v[1])/2;return[[v[0]/l/2,v[1]/l/2],l]};
+    for(let s=0;s<20;s++)for(const off of[-5,-2,2,5]){const deg=18*s+off;
+      for(const rr of circ){const b=bpt(rr,deg),[u,ppm]=sc(b,bpt(1,deg));const ex=Math.min(3.6,(opt.win||3.6))*ppm;if(ex<1.2)continue;const q=srch(b,u,ex,1.6*ppm);if(q)obs.push([b,q,u])}}
+    for(let s=0;s<20;s++){const deg=9+18*s;
+      for(const rr of[30,42,54,66,78,90,115,127,139,151]){const b=bpt(rr,deg),t=deg*Math.PI/180,[u,ppm]=sc(b,[Math.cos(t),Math.sin(t)]);const ex=Math.min(.3*rr*Math.PI/10,opt.win||3.6)*ppm;if(ex<1.2)continue;const q=srch(b,u,ex,1.4*ppm);if(q)obs.push([b,q,u])}}
+    if(obs.length<20)return null;
+    /* Gauss–Newton (Levenberg) on point-to-edge distance, with robust weights */
+    let h=H.slice(0,8);
+    for(let gn=0;gn<4;gn++){
+      const r=obs.map(([b,q,u])=>{const p=ap([...h,1],b);return(p[0]-q[0])*u[0]+(p[1]-q[1])*u[1]});
+      const ab=r.map(Math.abs).sort((x,y)=>x-y),mad=Math.max(.35,1.4826*ab[ab.length>>1]),cut=Math.max(1.2,3*mad);
+      const JTJ=new Float64Array(64),JTr=new Float64Array(8),J=new Float64Array(8);inl=0;let ss=0;
+      obs.forEach(([b,q,u],i)=>{const e=r[i];if(Math.abs(e)>cut)return;const w=1/(1+(e/mad)**2);inl++;ss+=e*e;
+        const[x,y]=b,X=h[0]*x+h[1]*y+h[2],Y=h[3]*x+h[4]*y+h[5],w0=h[6]*x+h[7]*y+1,iw=1/w0;
+        J[0]=u[0]*x*iw;J[1]=u[0]*y*iw;J[2]=u[0]*iw;J[3]=u[1]*x*iw;J[4]=u[1]*y*iw;J[5]=u[1]*iw;J[6]=-(u[0]*X+u[1]*Y)*x*iw*iw;J[7]=-(u[0]*X+u[1]*Y)*y*iw*iw;
+        for(let a=0;a<8;a++){JTr[a]+=w*J[a]*e;for(let c=0;c<8;c++)JTJ[a*8+c]+=w*J[a]*J[c]}});
+      if(inl<16)return null;res=Math.sqrt(ss/inl);
+      const A=[...Array(8)].map((_,i)=>{const row=[...JTJ.slice(i*8,i*8+8),-JTr[i]];row[i]*=1.001;row[i]+=1e-12;return row});
+      for(let c=0;c<8;c++){let p=c;for(let rr=c+1;rr<8;rr++)if(Math.abs(A[rr][c])>Math.abs(A[p][c]))p=rr;[A[c],A[p]]=[A[p],A[c]];if(Math.abs(A[c][c])<1e-30)return null;for(let rr=0;rr<8;rr++){if(rr===c)continue;const f=A[rr][c]/A[c][c];for(let k=c;k<9;k++)A[rr][k]-=f*A[c][k]}}
+      const dh=A.map((row,i)=>row[8]/row[i]);for(let a=0;a<8;a++)h[a]+=dh[a];
+    }
+    H=[...h,1];n=inl;
+  }
+  return{H,n,res};
+}
+function autoFind2(d,W,Hh){
+  const B=findBull(d,W,Hh);if(B.sup<60||B.spread<14)return{fail:'bull'};
+  const c=B.c,{D,T}=ringRays(d,W,Hh,c);if(D.length<40)return{fail:'rays'};
+  const e=conicRansac(D,c,Math.max(1.2,W/600));if(!e||e.n<30)return{fail:'ellipse'};
+  let G=rectifyR(e.k,c,BR.do);if(!G)return{fail:'rect'};
+  /* the singles: light/dark alternate; read where they change to get the segment phase */
+  const o=[0,0,0],lum=(b)=>{const p=ap(G,b);return pxRGB(d,W,Hh,p[0],p[1],o)?.3*o[0]+.59*o[1]+.11*o[2]:NaN};
+  let sx=0,sy=0;
+  for(const rr of[60,80,125,140]){let prev=null;const seq=[];for(let a=0;a<360;a+=.5)seq.push(lum(bpt(rr,a)));
+    const sorted=seq.filter(v=>v===v).sort((x,y)=>x-y);if(sorted.length<200)continue;const mid=(sorted[sorted.length*.25|0]+sorted[sorted.length*.75|0])/2;
+    for(let i=0;i<=seq.length;i++){const v=seq[i%seq.length];if(v!==v)continue;const cl=v>mid;if(prev&&prev[1]!==cl){const a=(prev[0]+i)/2*.5,t=((a%18)+18)%18/18*2*Math.PI;sx+=Math.cos(t);sy+=Math.sin(t)}prev=[i,cl]}}
+  if(Math.hypot(sx,sy)<5)return{fail:'phase'};
+  const phi=(Math.atan2(sy,sx)/(2*Math.PI)*18+18)%18; /* a boundary sits at phi; segment centres at phi+9+18j */
+  const segL=a0=>{let s=0,n=0;for(const rr of[50,70,90,120,135,150])for(const da of[-4,0,4]){const v=lum(bpt(rr,a0+da));if(v===v){s+=v;n++}}return n?s/n:NaN};
+  const sl=[...Array(20)].map((_,j)=>segL(phi+9+18*j));let ev=0,od=0;sl.forEach((v,j)=>{if(j%2)od+=v;else ev+=v});const par=ev<od?0:1;
+  const cand=[];for(let j=par;j<20;j+=2){const a0=phi+9+18*j,p=ap(G,bpt(170,a0)),dx=p[0]-c[0],dy=p[1]-c[1];cand.push([a0,-dy/Math.hypot(dx,dy)])}
+  cand.sort((x,y)=>y[1]-x[1]);
+  let r=boardRefine(d,W,Hh,hmul(G,hrot(cand[0][0])),5,{win:4});if(!r)return{fail:'refine'};
+  r=boardRefine(d,W,Hh,r.H,3,{win:2.5})||r;
+  /* the numbers are printed upright: their strokes line up with the board's own up/down, which tells which dark segment is 20 */
+  const strokes=Hc=>{let sx4=0,sy4=0,tot=0;const st=.8,vals=new Map();
+    const lv=(x,y)=>{const k=x*4096+y;let v=vals.get(k);if(v===undefined){const p=ap(Hc,[x*st,y*st]);v=pxRGB(d,W,Hh,p[0],p[1],o)?.3*o[0]+.59*o[1]+.11*o[2]:NaN;vals.set(k,v)}return v};
+    const R0=176/st,R1=214/st;for(let y=-Math.ceil(R1);y<=R1;y++)for(let x=-Math.ceil(R1);x<=R1;x++){const rr=Math.hypot(x,y);if(rr<R0||rr>R1)continue;
+      const gx=lv(x+1,y)-lv(x-1,y),gy=lv(x,y+1)-lv(x,y-1);if(!(gx===gx&&gy===gy))continue;const m2=gx*gx+gy*gy;if(m2<400)continue;const t=Math.atan2(gy,gx)*4;sx4+=m2*Math.cos(t);sy4+=m2*Math.sin(t);tot+=m2}
+    return tot?{dev:Math.atan2(sy4,sx4)/4*180/Math.PI,str:Math.hypot(sx4,sy4)/tot}:null};
+  const upOf=Hc=>{const p=ap(Hc,[0,-170]),q=ap(Hc,[0,0]);return -(p[1]-q[1])/Math.hypot(p[0]-q[0],p[1]-q[1])};
+  const opts=[0,36,-36].map(k=>{const Hc=hmul(r.H,hrot(k));return{Hc,up:upOf(Hc),s:strokes(Hc)}});
+  let pick=opts[0];
+  const clear=opts.filter(q=>q.s&&q.s.str>.04).sort((x,y)=>Math.abs(x.s.dev)-Math.abs(y.s.dev));
+  if(clear.length===3&&Math.abs(clear[0].s.dev)<15&&Math.abs(clear[1].s.dev)>Math.abs(clear[0].s.dev)+6&&clear[0].up>.5)pick=clear[0];
+  r={...r,H:pick.Hc};
+  return{H:r.H,n:r.n,res:r.res,c,G,ell:e};
+}
+
 /* ---------- find the board automatically ----------
    1) red/green pixels = the double and treble rings; 2) fit an ellipse to the outer edge;
    3) read the red/green pattern round the double ring to find the 20 wires; 20's double is red
@@ -1793,7 +1943,9 @@ function ringCls(){
   return{W,Hh,d,cls,two,H1,H2,lum,clsAt};
 }
 /* fit the board map to the wires round the double ring and the ring's outer edge (works from any close guess) */
-function wireRefine(Hb,C,its){
+/* every ring edge and segment edge, not just the double ring: the double ring alone can't pin the tilt down */
+function wireRefine(Hb,C,its){return boardRefine(C.d,C.W,C.Hh,Hb,its)}
+function wireRefineOld(Hb,C,its){
   const{W,Hh,cls,clsAt}=C;let nW=0,res=99;
   for(let it=0;it<its;it++){
     const s2=[],d2=[];
@@ -1813,7 +1965,27 @@ function wireRefine(Hb,C,its){
   }
   return nW?{H:Hb,n:nW,res}:null;
 }
+function hgrab(){const w=Math.min(960,LV.vw),h=Math.round(w*LV.vh/LV.vw),cv=LV.hcv||(LV.hcv=document.createElement('canvas'));
+  if(cv.width!==w||cv.height!==h||!LV.hcx){cv.width=w;cv.height=h;LV.hcx=cv.getContext('2d',{willReadFrequently:true})}
+  LV.hcx.drawImage(LV.video,0,0,w,h);return{d:LV.hcx.getImageData(0,0,w,h).data,W:w,Hh:h}}
 function autoFind(){
+  if(!LV||!LV.video)return null;
+  try{const g=hgrab(),r=autoFind2(g.d,g.W,g.Hh);
+    if(r&&r.H&&!r.fail&&r.res<1.6*g.W/960){const s=LV.vw/g.W,P=CALB.map(p=>{const q=ap(r.H,p);return[q[0]*s,q[1]*s]});LV.afDbg='v2 n'+r.n+' res'+r.res.toFixed(2);
+      if(Math.hypot(P[0][0]-P[2][0],P[0][1]-P[2][1])*g.W/LV.vw>60)return P}
+    LV.afDbg='v2 '+(r&&r.fail||'weak')}catch(e){LV.afDbg='v2 err '+e.message}
+  return autoFindOld();
+}
+/* after four taps: fit the whole board from them (all rings and segment edges) */
+function calibFit(){
+  try{const g=hgrab(),s=g.W/LV.vw,Hb=solveH(CALB,LV.calPts.map(p=>[p[0]*s,p[1]*s]));if(!Hb)return false;
+    let r=boardRefine(g.d,g.W,g.Hh,Hb,5,{win:4});if(!r)return false;r=boardRefine(g.d,g.W,g.Hh,r.H,3,{win:2.5})||r;
+    if(r.n<120||r.res>1.6*g.W/960)return false;
+    const P=CALB.map(p=>{const q=ap(r.H,p);return[q[0]/s,q[1]/s]});
+    if(Math.max(...P.map((p,i)=>Math.hypot(p[0]-LV.calPts[i][0],p[1]-LV.calPts[i][1])*s))>30)return false;
+    LV.calPts=P;return true}catch(e){return false}
+}
+function autoFindOld(){
   if(!LV||!LV.video)return (LV.afDbg='fail1',null);
   const C=ringCls(),{W,Hh,d,cls,two,H1,H2,lum,clsAt}=C;
   let xs=[],ys=[];for(let i=0;i<cls.length;i+=2)if(cls[i]){xs.push(i%W);ys.push(i/W|0)}
@@ -1897,7 +2069,7 @@ function calibAuto(quiet){
   if(!LV||LV.state!=='calib')return;
   const P=autoFind();
   if(!P||!solveH(P,CALB)||!calOrderOK(P)){LV.autoMsg=quiet?'':'Couldn’t find the board automatically – make sure the whole board is in view and well lit, or tap the four points yourself.';calibUI();return}
-  LV.calPts=P;calibSnap();LV.calSnapped=true;LV.calT=[];for(let k=0;k<4;k++)calibPatch(k);
+  LV.calPts=P;LV.calSnapped=true;LV.calT=[];for(let k=0;k<4;k++)calibPatch(k);
   LV.autoMsg='Found the board. Check the numbers match your board (20 is yellow). If they’re turned, use Rotate; drag a point to fine-tune.';calibUI();
 }
 function calibDone(){
