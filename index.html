@@ -1253,7 +1253,7 @@ function liveClose(){
   try{LV.wake?.release()}catch(e){}
   LV=null;liveEl.hidden=true;liveEl.innerHTML='';document.body.style.overflow='';render();
 }
-function livePrep(){
+function livePrep(keep){
   const v=LV.video;if(!v)return;
   const vw=v.videoWidth,vh=v.videoHeight;LV.vw=vw;LV.vh=vh;
   if(!S.cal){LV.state='needcal';LV.Hf=LV.Hi=null;liveUI();return}
@@ -1265,8 +1265,86 @@ function livePrep(){
   const mask=new Uint8Array(pw*ph),lim=(R.do*1.2)**2;let n=0;
   for(let y=0;y<ph;y++)for(let x=0;x<pw;x++){const[bx,by]=ap(Hp,[x+.5,y+.5]);if(bx*bx+by*by<lim){mask[y*pw+x]=1;n++}}
   LV.mask=mask;LV.area=Math.max(1,n/1.44);LV.Hp=Hp;
-  LV.ref=null;LV.pframe=null;LV.still=0;LV.moved=false;LV.state='watch';
+  if(keep)return;
+  LV.ref=null;LV.pframe=null;LV.still=0;LV.moved=false;LV.state='watch';LV.cand=null;
+  trkInit();
   liveUI();
+}
+/* ---------- board tracking ----------
+   Remembers small patches of the board's wires at line-up. If the phone is nudged
+   or sags, the patches are found again and the lines (and marked darts) follow. */
+const TW=480,TP=10,TR=18;
+function tgrab(){
+  const th=Math.round(TW*LV.vh/LV.vw);
+  if(!LV.tcv||LV.tcv.height!==th){LV.tcv=document.createElement('canvas');LV.tcv.width=TW;LV.tcv.height=th;LV.tcx=LV.tcv.getContext('2d',{willReadFrequently:true})}
+  LV.th=th;LV.tcx.drawImage(LV.video,0,0,TW,th);
+  const d=LV.tcx.getImageData(0,0,TW,th).data,g=new Float32Array(TW*th);
+  for(let i=0,j=0;i<g.length;i++,j+=4)g[i]=(d[j]*3+d[j+1]*6+d[j+2])/10;
+  return g;
+}
+function trkInit(){
+  if(!LV||!LV.video||!S.cal){if(LV)LV.tk=null;return}
+  const g=tgrab(),W=TW,Hh=LV.th,cal=S.cal.map(([x,y])=>[x*W,y*Hh]),Hi=solveH(CALB,cal);if(!Hi){LV.tk=null;return}
+  const pts=[];
+  for(let a=0;a<16;a++){const t=a/16*2*Math.PI;pts.push(ap(Hi,[R.do*Math.sin(t),-R.do*Math.cos(t)]))}
+  for(let a=0;a<8;a++){const t=(a/8+1/16)*2*Math.PI;pts.push(ap(Hi,[R.to*Math.sin(t),-R.to*Math.cos(t)]))}
+  const an=[];
+  for(const[x,y]of pts){const cx=Math.round(x),cy=Math.round(y);
+    if(cx-TP-TR-2<0||cy-TP-TR-2<0||cx+TP+TR+2>=W||cy+TP+TR+2>=Hh)continue;
+    const P=new Float32Array((2*TP+1)**2);let s=0,k=0;
+    for(let dy=-TP;dy<=TP;dy++)for(let dx=-TP;dx<=TP;dx++){const v=g[(cy+dy)*W+cx+dx];P[k++]=v;s+=v}
+    const m=s/P.length;let vv=0;for(let i=0;i<P.length;i++){P[i]-=m;vv+=P[i]*P[i]}
+    const sd=Math.sqrt(vv/P.length);if(sd<6)continue;
+    an.push({x:cx,y:cy,P,sd});
+  }
+  LV.tk={cal0:cal,an,A:[1,0,0,0,1,0]};
+}
+const affAp=(A,[x,y])=>[A[0]*x+A[1]*y+A[2],A[3]*x+A[4]*y+A[5]];
+function affInv(A){const det=A[0]*A[4]-A[1]*A[3];if(Math.abs(det)<1e-9)return null;const a=A[4]/det,b=-A[1]/det,d=-A[3]/det,e=A[0]/det;return[a,b,-(a*A[2]+b*A[5]),d,e,-(d*A[2]+e*A[5])]}
+function solve3(M,r){const det=m=>m[0]*(m[4]*m[8]-m[5]*m[7])-m[1]*(m[3]*m[8]-m[5]*m[6])+m[2]*(m[3]*m[7]-m[4]*m[6]);const D=det(M);if(Math.abs(D)<1e-9)return null;
+  return[0,1,2].map(c=>{const T=M.slice();for(let i=0;i<3;i++)T[i*3+c]=r[i];return det(T)/D})}
+function trkMatch(g){
+  const W=TW,Hh=LV.th,tk=LV.tk;if(!tk||tk.an.length<4)return null;
+  const I=new Float64Array((W+1)*(Hh+1));
+  for(let y=0;y<Hh;y++){let rs=0;for(let x=0;x<W;x++){rs+=g[y*W+x];I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+rs}}
+  const N=(2*TP+1)**2,ws=(x,y)=>{const x0=x-TP,y0=y-TP,x1=x+TP+1,y1=y+TP+1;return I[y1*(W+1)+x1]-I[y0*(W+1)+x1]-I[y1*(W+1)+x0]+I[y0*(W+1)+x0]};
+  const res=[];
+  for(const a of tk.an){
+    const[ex,ey]=affAp(tk.A,[a.x,a.y]),bx0=Math.round(ex),by0=Math.round(ey);
+    const sad=(cx,cy)=>{if(cx-TP<0||cy-TP<0||cx+TP>=W||cy+TP>=Hh)return 1e9;const m=ws(cx,cy)/N;let s=0,k=0;for(let dy=-TP;dy<=TP;dy++){const row=(cy+dy)*W+cx;for(let dx=-TP;dx<=TP;dx++)s+=Math.abs(g[row+dx]-m-a.P[k++])}return s/N};
+    let best=1e9,bx=bx0,by=by0;
+    for(let oy=-TR;oy<=TR;oy+=2)for(let ox=-TR;ox<=TR;ox+=2){const s=sad(bx0+ox,by0+oy);if(s<best){best=s;bx=bx0+ox;by=by0+oy}}
+    const cx0=bx,cy0=by;for(let oy=-1;oy<=1;oy++)for(let ox=-1;ox<=1;ox++){const s=sad(cx0+ox,cy0+oy);if(s<best){best=s;bx=cx0+ox;by=cy0+oy}}
+    if(best>a.sd*.8+5)continue;
+    const l=sad(bx-1,by),r=sad(bx+1,by),u=sad(bx,by-1),d=sad(bx,by+1);
+    const sx=Math.max(-.5,Math.min(.5,(l-r)/(2*(l+r-2*best)||1))),sy=Math.max(-.5,Math.min(.5,(u-d)/(2*(u+d-2*best)||1)));
+    res.push({x:a.x,y:a.y,u:bx+sx,v:by+sy});
+  }
+  if(res.length<4)return null;
+  const med=arr=>{const s=arr.slice().sort((a,b)=>a-b);return s[s.length>>1]};
+  const pr=res.map(q=>{const[px,py]=affAp(tk.A,[q.x,q.y]);return{...q,dx:q.u-px,dy:q.v-py}});
+  const mx=med(pr.map(q=>q.dx)),my=med(pr.map(q=>q.dy));
+  const keep=pr.filter(q=>Math.hypot(q.dx-mx,q.dy-my)<2.5);if(keep.length<4)return null;
+  let Sxx=0,Sxy=0,Sx=0,Syy=0,Sy=0,n=keep.length,Xu=0,Yu=0,U=0,Xv=0,Yv=0,V=0;
+  for(const q of keep){Sxx+=q.x*q.x;Sxy+=q.x*q.y;Sx+=q.x;Syy+=q.y*q.y;Sy+=q.y;Xu+=q.x*q.u;Yu+=q.y*q.u;U+=q.u;Xv+=q.x*q.v;Yv+=q.y*q.v;V+=q.v}
+  const M=[Sxx,Sxy,Sx,Sxy,Syy,Sy,Sx,Sy,n],a=solve3(M,[Xu,Yu,U]),b=solve3(M,[Xv,Yv,V]);if(!a||!b)return null;
+  return{A:[...a,...b],n,shift:Math.hypot(mx,my)};
+}
+/* check the board's position; if it moved, move the lines and marked darts with it */
+function trkCheck(){
+  if(!LV||!LV.tk||!LV.video||LV.state==='needcal')return false;
+  const g=tgrab(),M=trkMatch(g);if(!M)return false;
+  const tk=LV.tk,newCal=tk.cal0.map(p=>affAp(M.A,p)),oldCal=tk.cal0.map(p=>affAp(tk.A,p));
+  const mv=Math.max(...newCal.map((p,i)=>Math.hypot(p[0]-oldCal[i][0],p[1]-oldCal[i][1])));
+  if(mv<.6)return false;
+  const inv=affInv(tk.A),s=TW/LV.vw;
+  for(const d of [...LV.darts,...(LV.lastV||[])]){if(d.miss||d.x==null)continue;const p0=affAp(inv,[d.x*s,d.y*s]),p=affAp(M.A,p0);d.x=p[0]/s;d.y=p[1]/s;d.set=null}
+  tk.A=M.A;
+  S.cal=newCal.map(([x,y])=>[x/TW,y/LV.th]);persist();
+  livePrep(true);
+  if(mv>TR*.6)trkInit();
+  LV.moves=(LV.moves||0)+1;
+  return true;
 }
 function grab(){
   const{cx,pw,ph}=LV;cx.drawImage(LV.video,0,0,pw,ph);
@@ -1276,19 +1354,22 @@ function grab(){
 }
 function grabFull(){const c=document.createElement('canvas');c.width=LV.vw;c.height=LV.vh;c.getContext('2d').drawImage(LV.video,0,0);return c}
 function meanShift(a,b){const m=LV.mask;let s=0,n=0;for(let i=0;i<a.length;i+=7)if(m[i]){s+=a[i]-b[i];n++}return n?s/n:0}
-function motion(a,b){const m=LV.mask,sh=meanShift(a,b);let c=0;for(let i=0;i<a.length;i++)if(m[i]&&Math.abs(a[i]-b[i]-sh)>T_PIX)c++;return c}
+const thr=()=>Math.max(T_PIX,Math.min(60,Math.round((LV.nz||0)*2.5)));
+function motion(a,b){const m=LV.mask,sh=meanShift(a,b),T=thr();let c=0;for(let i=0;i<a.length;i++)if(m[i]&&Math.abs(a[i]-b[i]-sh)>T)c++;return c}
+/* camera noise: how much a still picture flickers (98th percentile of frame-to-frame change) */
+function noiseEst(a,b){const m=LV.mask,sh=meanShift(a,b),h=new Uint32Array(256);let n=0;for(let i=0;i<a.length;i+=5)if(m[i]){h[Math.min(255,Math.abs(a[i]-b[i]-sh)|0)]++;n++}let k=0,c=0;for(;k<256;k++){c+=h[k];if(c>=n*.98)break}LV.nz=LV.nz==null?k:LV.nz*.85+k*.15}
 function changed(g,ref){
-  const{pw,ph,mask}=LV,sh=meanShift(g,ref),b=new Uint8Array(pw*ph);
-  for(let i=0;i<b.length;i++)if(mask[i]&&Math.abs(g[i]-ref[i]-sh)>T_PIX)b[i]=1;
+  const{pw,ph,mask}=LV,sh=meanShift(g,ref),b=new Uint8Array(pw*ph),T=thr();
+  for(let i=0;i<b.length;i++)if(mask[i]&&Math.abs(g[i]-ref[i]-sh)>T)b[i]=1;let big=0;
   const seen=new Uint8Array(pw*ph),pts=[],st=[];
   for(let i=0;i<b.length;i++){
     if(!b[i]||seen[i])continue;
     const comp=[];st.push(i);seen[i]=1;
     while(st.length){const j=st.pop();comp.push(j);const x=j%pw;
       for(const k of[j-1,j+1,j-pw,j+pw]){if(k<0||k>=b.length||(k===j-1&&x===0)||(k===j+1&&x===pw-1))continue;if(b[k]&&!seen[k]){seen[k]=1;st.push(k)}}}
-    if(comp.length>=6)for(const j of comp)pts.push(j);
+    if(comp.length>=6){for(const j of comp)pts.push(j);big=Math.max(big,comp.length)}
   }
-  return pts;
+  pts.big=big;return pts;
 }
 function tipOf(pts){
   const pw=LV.pw,n=pts.length;let mx=0,my=0;
@@ -1315,7 +1396,13 @@ function liveTick(){
     if(LV.pframe){
       const mv=motion(g,LV.pframe);
       if(mv>Math.max(12,LV.area*.0015)){LV.still=0;if(!LV.moved){LV.moved=true;liveUI()}}
-      else if(++LV.still===3)liveStable(g);
+      else{
+        LV.still++;
+        if(LV.still>=2&&LV.still%4===0)noiseEst(g,LV.pframe);
+        if(LV.still===3)liveStable(g);
+        else if(LV.still===7&&LV.cand)liveConfirm(g);
+        else if(LV.still>8&&LV.still%12===0&&LV.tk&&!LV.cand){if(trkCheck()){LV.ref=grab();g.set(LV.ref);liveUI()}}
+      }
     }
     LV.pframe=g;
   }
@@ -1325,21 +1412,36 @@ function liveStable(g){
   if(!LV.ref){LV.ref=g;LV.moved=false;liveUI();return}
   if(!LV.moved)return;
   LV.moved=false;
-  const pts=changed(g,LV.ref),n=pts.length,A=LV.area;
+  if(LV.cand)liveConfirm(g,true);
+  let pts=changed(g,LV.ref),n=pts.length;const A=LV.area;
   if(n<A*.0012){liveUI();return}
+  /* the phone moved? re-find the board before reading anything */
+  if(LV.tk&&n>A*.01&&trkCheck()){LV.ref=g;liveUI();return}
   const k=fellOut(g,pts);
   if(k>=0){
     if(LV.helper){LV.darts[k].out=true;linkSend({t:'out',b:ap(LV.Hf,[LV.darts[k].x,LV.darts[k].y])})}else liveOut(k);
     LV.ref=g;liveUI();return}
   if(LV.state==='pull'){LV.ref=g;LV.lastV=LV.darts;LV.darts=[];LV.state='watch';liveUI();return}
   if(n<=A*.08&&(LV.helper||!S.g.done)){
-    const t=tipOf(pts),pos={x:t[0],y:t[1],blob:pts,set:new Set(pts),pre:LV.ref};
-    if(LV.helper){LV.darts.push(pos);linkSend({t:'dart',b:ap(LV.Hf,t),q:LV.lastQ})}else localDart(pos,LV.lastQ);
-    LV.ref=g}
+    /* does it look like a dart? one main shape, on the board, a bit elongated unless tiny */
+    const t=tipOf(pts),[bx,by]=ap(LV.Hf,t),q=LV.lastQ;
+    if(pts.big<n*.45||Math.hypot(bx,by)>R.do+4||(q<.18&&n>A*.004)){LV.rej=(LV.rej||0)+1;LV.ref=g;liveUI();return}
+    /* wait half a second: shadows and flicker go away, a dart stays */
+    LV.cand={pts,set:new Set(pts),t,q,ref:LV.ref};liveUI();return}
   else{ // something big changed: darts pulled out (or the light changed)
     if(!LV.helper){if(PEND)fuseNow();if(LV.darts.length)liveFinish()}
     LV.ref=g;if(LV.darts.length)LV.lastV=LV.darts;LV.darts=[];LV.state='watch';
   }
+  liveUI();
+}
+function liveConfirm(g,early){
+  const c=LV.cand;LV.cand=null;if(!c)return;
+  const pts=changed(g,c.ref);let ov=0;for(const j of pts)if(c.set.has(j))ov++;
+  if(ov<c.pts.length*.6){LV.rej=(LV.rej||0)+1;if(!early)LV.ref=g;liveUI();return}
+  const pos={x:c.t[0],y:c.t[1],blob:c.pts,set:c.set,pre:c.ref};
+  if(LV.helper){LV.darts.push(pos);linkSend({t:'dart',b:ap(LV.Hf,c.t),q:c.q})}else localDart(pos,c.q);
+  if(early){const nr=c.ref.slice(),pw=LV.pw;for(const j of c.pts)for(const k of[j,j-1,j+1,j-pw,j+pw])if(k>=0&&k<nr.length)nr[k]=g[k];LV.ref=nr}
+  else LV.ref=g;
   liveUI();
 }
 /* A dart fell out if the change sits on one scored dart and that spot now looks like it did before the dart landed. */
@@ -1412,7 +1514,7 @@ function liveUI(){
   const ended=LV.darts.length&&liveEnded();
   const msgs={start:'Starting camera…',error:'Couldn’t start the camera. Allow camera access for this site and try again.',
     needcal:'Line Oche up with your board to start. Keep the phone on a stand so it doesn’t move.',
-    watch:!LV.ref?'Hold still… getting a clear look at the board.':LV.moved?'Movement… waiting for it to settle.':`Watching. Throw dart ${LV.darts.length+1}.`,
+    watch:!LV.ref?'Hold still… getting a clear look at the board.':LV.cand?'Dart? Checking…':LV.moved?'Movement… waiting for it to settle.':`Watching. Throw dart ${LV.darts.length+1}.`,
     pull:'Visit scored. Pull your darts out – Oche resets when the board is clear.'};
   m.textContent=S.g.done?'Game shot! Close the camera to see the match stats.':(msgs[LV.state]||'');
   const fixable=camValid(),w=LV.darts.length?'cur':(fixable&&LV.lastV&&LV.lastV.length?'prev':null);
