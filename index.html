@@ -217,7 +217,7 @@ h3.sub{font-size:15px;color:var(--mut);margin:16px 0 8px}
 .lt td,.lt th,.vt td,.vt th{text-align:center}.lt small{color:var(--mut);font-weight:400}
 .vt td.tn{color:var(--grn);font-weight:600}.vt td.z{color:var(--mut)}
 /* hold for info */
-button,select,.sec h3,.row2>span,.dopt>span,.dh{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,select,.sec h3,.row2>span,.dopt>span,.dh,.board,.prc,.crt,.hint,#lgame,#lhead,.top h1,.tile,.dbls,h3.sub,td:first-child{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #info{z-index:20}#info .box{max-height:calc(var(--vh,1vh)*88);overflow:auto}#info p{margin:0 0 10px}#info .infos{margin:0 0 2px}#info h2{margin-bottom:8px}#info .infod{color:var(--mut);font-size:15px}
 .tip{margin:0 0 10px;text-align:center}
 details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
@@ -825,7 +825,7 @@ function vPlay(){
   else if(t==='gotcha')o+=sec('Rules',`<p class="note">Race to exactly 301. Land exactly on an opponent’s score and they go back to 0. Going over is a bust.</p>`);
   const legsLbl=c.fmt==='best'?`Best of ${c.legs}`:`First to ${c.legs}`;
   return `${live?`<div class="resrow"><button class="big" data-a="resume" style="background:var(--grn)">Resume current match</button><button class="alt" data-a="cancelg">Cancel match</button></div>`:''}
-  <p class="note tip">Hold any option to see what it means.</p>
+  <p class="note tip">Hold any game or option to see what it means.</p>
   <div class="presets">${PRESETS.map(([n],i)=>`<button data-a="preset" data-v="${i}">${n}</button>`).join('')}</div>
   ${sec('Game',`<div class="seg wrap">${GLIST.map(([k,l])=>`<button data-a="type" data-v="${k}" class="${t===k?'sel':''}">${k==='x01'?'X01':l}</button>`).join('')}</div>`)}
   ${sec('Players',c.names.map((n,i)=>`<div class="row"><input id="name${i}" data-i="${i}" value="${esc(n)}" maxlength="20" aria-label="Player ${i+1} name">${t==='x01'&&c.hcap&&!c.teams?`<select data-ps="${i}" aria-label="Start score">${[101,201,301,401,501,601,701,801,901,1001].map(v=>`<option ${(c.pstart[i]||c.start)===v?'selected':''}>${v}</option>`).join('')}</select>`:''}${c.names.length>1?`<button data-a="rmp" data-v="${i}" aria-label="Remove player" style="width:48px">✕</button>`:''}</div>`).join('')+
@@ -3134,7 +3134,35 @@ const INFO=()=>{
   clrRec:{n:'Delete recording',d:'Deletes the saved video from this device straight away and frees up space.'},
   accReset:{n:'Reset accuracy',d:'Sets the count of how many darts the camera got right back to zero. Your own stats aren’t touched.'},
   acc:{n:'Camera accuracy',d:'How many darts the live camera scored correctly, based on the corrections you make.'},
+  /* getting about, and buttons used during and after a game */
+  tab:{n:'Menu',d:'Moves between the four parts of Oche.',v:{play:'Choose a game and start a match, alone or with friends.',practice:'Exercises to do on your own to get better at one skill, such as scoring or finishing.',stats:'Averages, records and past games for each player.',settings:'The caller voice, screen size, camera and other choices.'}},
+  undo:{n:'Undo',d:'Takes back the last score or dart. Tap it again to go back further.'},
+  menu:{n:'Menu',d:'Goes back to the main screen without ending the game. Tap Resume to carry on.'},
+  cout:{n:'Check out',d:'Use this when you’ve just finished the leg. It enters everything you had left for you. It’s greyed out when you can’t finish in three darts.'},
+  mod:{n:'Single, double or '+tr,d:'Choose this first, then tap the number you hit.',v:{1:'The big plain parts of the board. Worth the number itself.',2:'The thin outer ring. Worth twice the number.',3:'The thin ring halfway in. Worth three times the number.'}},
+  ok:{n:'Enter score',d:`Saves the total you typed for this ${vis} and moves on to the next player.`},
+  rematch:{n:'Rematch',d:'Plays the same game again with the same players. The order moves round, so someone else is first on the list.'},
+  again:{n:'Go again',d:'Starts the same practice again with the same options.'},
+  sess:{n:'Saved session',d:'A game or practice you finished. Tap it to see all the details.'},
+  delsess:{n:'Delete this session',d:'Removes this game from the list and takes its numbers out of the stats. Oche asks you to confirm first.'},
+  joincam:{n:'Add my camera too',d:'This phone’s camera also watches the board, from a second angle, which helps get scores right.'},
+  leave:{n:'Leave the game',d:'Disconnects this phone from the other one. The game carries on over there.'},
+  unlink:{n:'Unlink',d:'Disconnects the other phone. The game carries on here.'},
+  coOk:{n:'Confirm',d:'Saves the finish and ends the leg.'},
+  /* photo screen */
+  'c:calok':{n:'Board lines up',d:'Tap this when the green lines sit on the wires of your board and the numbers match.'},
+  'c:calreset':{n:'Start again',d:'Clears the points so you can line the board up again, or takes a new photo.'},
+  'c:sel':{n:'Choose a dart',d:'Picks which dart you’re placing. Then tap the photo where its point went in.'},
+  'c:miss':{n:'Missed',d:'Marks this dart as missing the board or bouncing off. It scores 0.'},
+  'c:rm':{n:'Clear',d:'Removes this dart so you can place it again.'},
+  'c:ok':{n:'Save',d:'Saves these darts as the score. The number is their total.'},
+  'c:recal':{n:'Re-line up board',d:'Lets you mark where the board is again, if the green lines don’t match it.'},
+  'c:cancel':{n:'Cancel',d:'Closes the photo without changing the score.'},
   /* live camera */
+  'l:pick':{n:'Scored dart',d:'What the camera thinks this dart scored. T means '+tr+' and D means double. Tap it to change it or take it off.'},
+  'l:pm':{n:'Single, double or '+tr,d:'Choose this first, then tap the number the dart hit.',v:{1:'The big plain parts of the board. Worth the number itself.',2:'The thin outer ring. Worth twice the number.',3:'The thin ring halfway in. Worth three times the number.'}},
+  'l:gone':{n:'Not thrown',d:'Takes off a dart the camera counted that you never threw.'},
+  'l:again':{n:'Go again',d:'Starts the same practice again with the same options.'},
   'l:cal':{n:'Line up board',d:'Shows Oche exactly where your board is in the picture. Do this again if you move the phone or the scores look wrong.'},
   'l:calok':{n:'Board lines up',d:'Tap this when the green lines sit on the wires of your board and the numbers match.'},
   'l:calrot':{n:'Rotate',d:'Turns the lines round by one number. Use it if the yellow 20 isn’t on your board’s 20.'},
@@ -3184,10 +3212,49 @@ const DINFO=()=>{
     n:['How many darts to throw in total.',n(x=>`${x} darts, which is ${x/3} turns.`,[30,60,99])]}},
   jdc:{d:`A test used by the Junior Darts Corporation. First, three darts at each number from 10 to 15. Then one dart at every double and the bull. Then three darts at each number from 15 to 20. Hit a number’s single, double and ${tr} in one turn for 100 extra points.`,o:{}}
 }};
+/* stats: matched on the label shown */
+const SINFO=()=>{const vis=W('visit'),tr=W('T').toLowerCase();return[
+  [/^Matches$/,'How many games this player has finished, and how many they won. Practice isn’t counted.'],
+  [/^First 9/,'The average score for three darts over the first nine darts of each leg. It shows how well you score before you have to think about finishing.'],
+  [/^(3-dart average|X01 average)/,'The average score for three darts in X01 games. It’s the main measure of how good a player is. Around 40 to 50 is a decent pub player, and top professionals average about 95 or more.'],
+  [/^(PPD|Points per dart)/,'The average score for each single dart. Three times this is the three-dart average.'],
+  [/^(High|Highest) checkout$/,`The biggest score finished in one ${vis}. The most possible is 170.`],
+  [/^Checkout/,'How often you hit the finishing double when you throw at one. 25% means one in four.'],
+  [/^180s$/,`How many times you scored 180, the most you can get with three darts. It takes three ${tr} 20s.`],
+  [/^(140–179|100–139)$/,`How many times three darts scored a total in this range.`],
+  [/^Best leg/,'The fewest darts used to win a leg. For 501, nine is perfect.'],
+  [/^Legs won$/,'How many single games (legs) this player has won.'],
+  [/^(Darts thrown|Darts)$/,'How many darts this player has thrown.'],
+  [/^(Cricket MPR|Marks per round)/,`How many hits you get on the Cricket numbers with three darts, on average. A double counts as 2 hits and a ${tr} as 3. Higher is better.`],
+  [/^Marks$/,`Hits on the Cricket numbers. A single counts as 1, a double as 2 and a ${tr} as 3.`],
+  [/^Practice$/,'How many practice sessions you’ve finished, and how long you’ve spent on them.'],
+  [/^Hits$/,'How many darts hit the number they were meant to.'],
+  [/^Hit rate$/,'How often a dart hit the number it was meant to.'],
+  [/^Points$/,'The total points scored.'],
+  [/^Leg by leg$/,`Each leg on its own row, with who won it and how each player did. Tap a leg below the table to see every ${vis}.`],
+  [/^Doubles hit rate$|^D\d+$|^Bull$/,'How often you hit this part of the board in Doubles training. It shows which doubles suit you best for finishing.'],
+  [/^Practice bests$/,'Your best result in each practice.'],
+  [/^Sessions$/,'Every game and practice you’ve finished, newest first.']]};
+function infoStat(e){
+  const h=e.querySelector('span,b,td')||e,t=plain(e.matches('.dbls div')?e.querySelector('b'):e.matches('h3')?e:h);
+  const x=SINFO().find(([q])=>q.test(t));if(x)return{t,d:x[1]};
+  const id=PRL.find(k=>t===DR[k].name||t===DR[k].name+' scores');return id?{t,d:DINFO()[id].d}:null;
+}
+/* the scoreboard: the rules of the game being played, and the options it was started with */
+const GOPT={x01:['inMode','out','fat'],cricket:['cvar','crounds'],atc:['atcBull','atcFast'],shanghai:['shR'],killer:['kLives','kHits','kSelf'],halve:['hRound'],bermuda:['hRound'],countup:['cuR','fat'],gotcha:[]};
+function infoGame(g){
+  if(!g)return null;
+  if(g.type==='practice'){const D=DINFO()[g.drill];if(!D)return null;
+    return{s:'How this practice works',t:DR[g.drill].name,b:D.d,L:DR[g.drill].opts.filter(([k])=>D.o[k]).map(([k,l,vs])=>{const v=g.pd.o[k],o=vs.find(x=>String(x[0])===String(v));return[`${l}: ${o?o[1]:v}`,D.o[k][1][v]||D.o[k][0]]})}}
+  const I=INFO(),L=(GOPT[g.type]||[]).map(k=>[I[k].n,I[k].v[g[k]]]).filter(x=>x[1]);
+  if(g.type==='cricket')L.push(['Marks on the board','/ means one hit, ✕ means two, and Ⓧ means three, so the number is closed.']);
+  if(g.type==='x01')L.push(['Avg','The average score for three darts.']);
+  return{s:'How this game works',t:GAMES[g.type].title(g),b:I.type.v[g.type],L};
+}
 const plain=b=>(b.tagName==='SELECT'?'':b.textContent).trim();
 /* what a button, menu or name box means: {t: what was held, s: its setting, b: this choice, d: the setting} */
 function infoFor(el){
-  const I=INFO();let k=el.dataset.l!=null?'l:'+el.dataset.l:el.dataset.a,v=el.dataset.v;
+  const I=INFO();let k=el.dataset.l!=null?'l:'+el.dataset.l:el.dataset.c!=null?'c:'+el.dataset.c:el.dataset.a,v=el.dataset.v;
   if(el.hasAttribute('data-fav'))k='fav';else if(el.dataset.ps!=null)k='ps';
   if(k==='po'){const[id,o,x]=v.split('|'),D=DINFO()[id],q=D&&D.o[o],l=DR[id].opts.find(y=>y[0]===o);return q&&q[1][x]?{t:plain(el),s:l[1],b:q[1][x],d:q[0]}:null}
   if((k==='drill'||k==='drillcam')&&DINFO()[v])return{t:DR[v].name,s:I[k].n,b:DINFO()[v].d,d:I[k].d};
@@ -3209,10 +3276,16 @@ function infoHead(h){
   return L.length===1?{t,d:L[0][1]}:L.length?{t,L}:null;
 }
 const HOLD={t:0,x:0,y:0,swallow:false,back:null};
-const holdSel='[data-a],[data-l],select[data-fav],select[data-ps]',headSel='.sec h3,.row2>span,.dopt>span,.drill .dh';
+/* number pads are left out on purpose: a slow press there must still score */
+const gameSel='.board,.prc,.crt,#lgame,#lhead,.top h1',statSel='.tile,.trend .dh,.dbls>div,td:first-child,h3.sub';
+const holdSel='[data-a],[data-l]:not([data-l=big]),[data-c],select[data-fav],select[data-ps]',headSel='.sec h3,.row2>span,.dopt>span,.drill .dh';
 function holdInfo(t){
   if(!t||!t.closest||t.closest('#info')||t.closest('input'))return null;
   const b=t.closest(holdSel);if(b)return infoFor(b);
+  if(t.closest('.hint')&&S.scr==='game')return{t:'What to throw',d:'Whose turn it is and, when the score is low enough to finish, the darts to aim at in order. T means '+W('T').toLowerCase()+' (the thin middle ring) and D means double (the thin outer ring), so D20 is double 20.'};
+  if(t.closest('.guide .dh'))return infoFor(app.querySelector('[data-a=guide]'));
+  if(S.scr==='game'||S.scr==='join'){if(t.closest(gameSel))return infoGame(S.scr==='join'?JG:S.g)}
+  const q=t.closest(statSel);if(q){const i=infoStat(q);if(i)return i}
   const h=t.closest(headSel);return h?infoHead(h):null;
 }
 function infoShow(i){
