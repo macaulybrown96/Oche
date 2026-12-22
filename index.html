@@ -1611,7 +1611,7 @@ function solidOnly(pts){
 }
 function dartsCovered(pts,fr){
   const S2=new Set(pts),pw=LV.pw,ph=LV.ph,k0=pw/LV.vw;let k=0;
-  for(const d of LV.darts){if(d.miss||d.out||d.x==null)continue;let c=0,n=0;
+  for(const d of LV.darts){if(d.miss||d.out||d.off||d.x==null)continue;let c=0,n=0;
     if(d.blob&&d.blob.length){n=d.blob.length;for(const j of d.blob)if(S2.has(j))c++}
     else{ /* a dart placed by hand: look along where its barrel and flight would be */
       const x0=d.x*k0,y0=d.y*k0,u=dartDir(x0,y0)||[1,0],L=(u[2]||12)*dartLen();
@@ -1621,7 +1621,7 @@ function dartsCovered(pts,fr){
     if(n&&c>=n*fr)k++}
   return k;
 }
-const boardDarts=()=>LV.darts.filter(d=>!d.miss&&!d.out&&d.x!=null).length;
+const boardDarts=()=>LV.darts.filter(d=>!d.miss&&!d.out&&!d.off&&d.x!=null).length;
 /* after the board was found again in a new place: the old reference picture moved to match the new view */
 function refAfterMove(ref,oc){
   const{pw,ph}=LV,Ho=solveH(CALB,oc.map(([x,y])=>[x*pw,y*ph])),Hn=LV.Hp;if(!Ho||!Hn||!ref)return null;
@@ -1679,14 +1679,15 @@ function liveTick(){
     /* line this picture up with the reference so wobble doesn't look like movement */
     LV.slack=null;if(LV.ref){const t=regShift(raw,LV.ref,LV.off);if(t){if(Math.hypot(t[0],t[1])>.15){g=shiftImg(raw,t,LV.ref);LV.slack=slackFor(LV.ref)}const o=LV.off||[0,0];LV.off=t;if(Math.hypot(t[0]-o[0],t[1]-o[1])>.3)liveDraw()}else LV.off=null}else LV.off=null;
     if(LV.pframe){
-      const mv=motion(g,LV.pframe);
-      if(mv>Math.max(12,LV.area*.0015)){LV.still=0;if(!LV.cand&&!LV.mcand&&(LV.mvTick=(LV.mvTick||0)+1)%2===0)wireDisp();if(!LV.burst)LV.burst={t0:Date.now(),max:mv};else LV.burst.max=Math.max(LV.burst.max,mv);if(!LV.moved){LV.moved=true;liveUI()}}
+      const mv=motion(g,LV.pframe);settle(g,LV.pframe);handSeen(mv);
+      if(LV.cand)LV.cand.age=(LV.cand.age||0)+1;
+      if(mv>Math.max(12,LV.area*.0015)){LV.still=0;if(LV.cand){if(LV.cand.age>=4)liveConfirm(g,true)}else liveEarly(g);if(!LV.cand&&!LV.mcand&&(LV.mvTick=(LV.mvTick||0)+1)%2===0)wireDisp();if(!LV.burst)LV.burst={t0:Date.now(),max:mv};else LV.burst.max=Math.max(LV.burst.max,mv);LV.moved=true}
       else{
         LV.still++;
         if(LV.still>=2&&LV.still%4===0)noiseEst(g,LV.pframe);
         if(LV.still===3){if(LV.burst){LV.lastBurst={dur:Date.now()-LV.burst.t0-390,max:LV.burst.max};LV.burst=null}liveStable(g)}
         else if(LV.still===7&&LV.mcand)liveMissConfirm(g);
-        else if(LV.still===7&&LV.cand)liveConfirm(g);
+        else if(LV.cand&&LV.cand.age>=4)liveConfirm(g);
         else if((LV.still===5||(LV.still>8&&LV.still%8===0))&&!LV.cand&&!LV.mcand){if((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack())){LV.ref=grab();g=LV.ref.slice();LV.off=null;LV.hiPrev=grabHi();liveUI()}else if((LV.dispT||LV.dispSeed)&&LV.still>=13){LV.dispT=LV.dispSeed=null;liveDraw()}}
       }
     }
@@ -1694,6 +1695,46 @@ function liveTick(){
     if(S.cfg.dbg&&LV.ref&&LV.ref!==LV._rs){LV._rs=LV.ref;LV.refImg=grabFull()}
   }
   LV.timer=setTimeout(liveTick,130);
+}
+/* ---------- scoring without waiting for stillness ----------
+   The phone wobbles and shadows pass, so waiting for the whole picture to be still holds up play. Each pixel keeps its
+   own count of how long it has been still; a dart is taken from the pixels that have settled, whatever moves elsewhere. */
+function settle(g,p){
+  const N=g.length,q=LV.set&&LV.set.length===N?LV.set:(LV.set=new Uint8Array(N)),sh=meanShift(g,p),T=thr();
+  for(let i=0;i<N;i++){const d=g[i]-p[i]-sh;q[i]=d<=T&&d>=-T?(q[i]<250?q[i]+1:250):0}
+}
+/* a hand or arm at the board: far more moving than a dart makes, for half a second or so */
+function handSeen(mv){
+  LV.handN=mv>LV.area*.04?Math.min(6,(LV.handN||0)+1):Math.max(0,(LV.handN||0)-.5);
+  if(LV.handN>=3){LV.tHand=Date.now();LV.handPull=true}
+}
+/* nobody can pull darts, walk back and throw within 3 seconds */
+const handJust=()=>!!LV.tHand&&Date.now()-LV.tHand<3000;
+function liveEarly(g){
+  if(LV.state!=='watch'||!LV.ref||LV.mcand||(!LV.helper&&S.g.done)||handJust()||LV.handN>=1)return;
+  const all=changed(g,LV.ref,LV.dmask),A=LV.area,M=LV.mask,q=LV.set,pts=[];let n=0;
+  for(const j of all)if(q[j]>=3){pts.push(j);if(M[j])n++}
+  if(n<A*.0012||n>A*.08||all.length-pts.length>A*.03)return;
+  const sh=dartShape(pts);if(!sh||!sh.ok)return;
+  const[bx,by]=ap(LV.Hf,sh.tip);if(Math.hypot(bx,by)>R.do+4||dartsCovered(pts,.5)||nearDart(sh.tip))return;
+  /* the dart itself must have stopped quivering: hardly anything still changing along it */
+  const S2=new Set(pts);let near=0;for(const j of all)if(!S2.has(j)&&onLine(j,sh.tip,sh.u))near++;
+  if(near>Math.max(4,sh.sel.length*.12)||sameDart(sh))return;
+  liveCand(sh,g);liveUI();
+}
+/* is a pixel of the small picture on the line of a dart with this tip? */
+function onLine(j,tip,u){const k=LV.pw/LV.vw,x=j%LV.pw+.5-tip[0]*k,y=(j/LV.pw|0)+.5-tip[1]*k,a=x*u[0]+y*u[1],b=Math.abs(-x*u[1]+y*u[0]);return b<8&&a>-14&&a<Math.max(30,(u[2]||12)*dartLen()*1.3)}
+/* more of the dart scored a moment ago (its flight settling, or a part seen late), not another one */
+function sameDart(sh){
+  const c=LV.lastC;if(!c||Date.now()-c.at>1600)return false;
+  let n=0;for(const j of sh.sel)if(onLine(j,c.t,c.u))n++;return n>=sh.sel.length*.75;
+}
+/* the tip of a change is right where a scored dart already is */
+const nearDart=t=>LV.darts.some(d=>{if(d.miss||d.out||d.off||d.x==null)return false;const a=ap(LV.Hf,t),b=ap(LV.Hf,[d.x,d.y]);return Math.hypot(a[0]-b[0],a[1]-b[1])<7});
+function liveCand(sh,g,extra){
+  let t=sh.tip,ray=null;try{ray=rayTip(sh,g,LV.ref)}catch(e){}
+  if(ray){const[rx,ry]=ap(LV.Hf,ray);if(Math.hypot(rx,ry)<=R.do+20)t=ray;else ray=null}
+  LV.cand={pts:sh.sel,set:new Set(sh.sel),t,q:sh.q,ax:sh.u,ray:!!ray,geo:{fe:sh.fe,u:sh.u},ref:LV.ref,refImg:LV.refImg,extra:!!extra};
 }
 function liveStable(g,again){
   if(!LV.ref){LV.ref=g;LV.moved=false;LV.hiPrev=grabHi();liveUI();return}
@@ -1706,7 +1747,7 @@ function liveStable(g,again){
     if(!LV.helper&&LV.state==='watch'&&!S.g.done&&LV.omask){
       const op=changedIn(g,LV.ref,LV.omask);
       /* just after the darts came out the player is still walking back: no dart can have been thrown yet */
-      if(LV.tPull&&Date.now()-LV.tPull<4000){if(again)LV.ref=g;liveUI();return}
+      if(handJust()||LV.tPull&&Date.now()-LV.tPull<4000){if(again)LV.ref=g;liveUI();return}
       if(op.length>=A*.0015&&op.length<=A*.10&&op.big>=op.length*.45){LV.mcand={set:new Set(op),n:op.length,ref:LV.ref,pts:op,t:null,q:0,refImg:LV.refImg};liveUI();return}
       const b=LV.lastBurst;LV.lastBurst=null;
       if(S.cfg.bounce&&b&&b.dur>=60&&b.dur<=900&&b.max<A*.04&&LV.darts.length<liveMax()){liveDart({miss:true,auto:true,flag:true});toast('Bounce-out? Counted as a miss – tap it to change');return}
@@ -1735,11 +1776,19 @@ function liveStable(g,again){
   if(k>=0){
     if(LV.helper){LV.darts[k].out=true;linkSend({t:'out',b:ap(LV.Hf,[LV.darts[k].x,LV.darts[k].y])})}else liveOut(k);
     LV.ref=g;liveUI();return}
-  if(LV.state==='pull'){LV.ref=g;LV.tPull=Date.now();LV.lastV=LV.darts;LV.darts=[];LV.state='watch';liveUI();return}
+  if(LV.state==='pull'&&boardDarts()&&!LV.handPull&&n<=A*.2&&!dartsCovered(pts,.6)){
+    /* the darts are still in and no hand has been near: not a pull-out. A new dart here means one of the three
+       scored wasn't real: remember it, so taking that one off puts this one in its place */
+    if(sh&&sh.ok&&!LV.extra&&!S.g.done){const[bx,by]=ap(LV.Hf,sh.tip);if(Math.hypot(bx,by)<=R.do+4){liveCand(sh,g,true);liveUI();return}}
+    LV.ref=g;liveUI();return}
+  if(LV.state==='pull'){LV.extra=null;LV.ref=g;LV.tPull=Date.now();LV.lastV=LV.darts;LV.darts=[];LV.state='watch';liveUI();return}
   /* darts being pulled out before the visit is over */
   /* a "new dart" right where a scored one already is, with that dart's picture changed: it's being pulled out */
-  const tipNear=!!(sh&&sh.tip)&&LV.darts.some(d=>{if(d.miss||d.out||d.x==null)return false;const a=ap(LV.Hf,sh.tip),b=ap(LV.Hf,[d.x,d.y]);return Math.hypot(a[0]-b[0],a[1]-b[1])<7});
+  const tipNear=!!(sh&&sh.tip)&&nearDart(sh.tip);
   const nb=boardDarts(),pulled=nb>0&&(dartsCovered(pts,.8)>=Math.min(2,nb)||n>A*.2||(tipNear&&dartsCovered(pts,.6)>=1));
+  /* a hand has only just left: what changed is a dart taken out or straightened, not one thrown */
+  if(n<=A*.08&&!pulled&&handJust()){LV.ref=g;LV.hiPrev=grabHi();liveUI();return}
+  if(n<=A*.08&&!pulled&&sh&&sameDart(sh)){LV.ref=g;LV.hiPrev=grabHi();liveUI();return}
   if(n<=A*.08&&!pulled&&(LV.helper||!S.g.done)){
     /* does it look like a dart? its pieces lined up the way darts point, on the board */
     let t,q,dp=pts,why;
@@ -1820,7 +1869,8 @@ function liveConfirm(g,early){
   const hiNow=grabHi();if(!c.ray)try{c.t0=c.t;c.t=pointTip(c,hiNow)}catch(e){}if(hiNow)LV.hiPrev=hiNow;
   const pos={x:c.t[0],y:c.t[1],blob:c.pts,set:c.set,pre:c.ref,dbgId:dbgSave('dart',c.ray?'tip from flight':'',c,grabFull())};
   if(c.geo&&pos.dbgId){LV.geo=LV.geo||{};LV.geo[pos.dbgId]={...c.geo,pw:LV.pw,vw:LV.vw}}
-  if(LV.helper){LV.darts.push(pos);linkSend({t:'dart',b:ap(LV.Hf,c.t),q:c.q})}else localDart(pos,c.q);
+  LV.lastC=c.geo?{at:Date.now(),t:c.t.slice(),u:c.geo.u}:null;
+  if(c.extra)LV.extra=pos;else if(LV.helper){LV.darts.push(pos);linkSend({t:'dart',b:ap(LV.Hf,c.t),q:c.q})}else localDart(pos,c.q);
   if(early){const nr=c.ref.slice(),pw=LV.pw;for(const j of c.pts)for(const k of[j,j-1,j+1,j-pw,j+pw])if(k>=0&&k<nr.length)nr[k]=g[k];LV.ref=nr}
   else LV.ref=g;
   liveUI();
@@ -1845,7 +1895,7 @@ function liveMissConfirm(g){
 /* A dart fell out if the change sits on one scored dart and that spot now looks like it did before the dart landed. */
 function fellOut(g,pts){
   for(let k=LV.darts.length-1;k>=0;k--){
-    const d=LV.darts[k];if(d.miss||d.out||d.fell||!d.set||!d.pre)continue;
+    const d=LV.darts[k];if(d.miss||d.out||d.off||d.fell||!d.set||!d.pre)continue;
     let inB=0;for(const j of pts)if(d.set.has(j))inB++;
     if(inB<pts.length*.5)continue;
     let back=0;for(const j of d.blob)if(Math.abs(g[j]-d.pre[j])<=T_PIX)back++;
@@ -1886,6 +1936,7 @@ function liveAddMissed(n,m){
 /* Score one dart straight away. Remembers the visit so Fix can undo and redo it. */
 function liveDart(pos){
   const g=S.g;
+  LV.handPull=false;LV.extra=null;
   if(!LV.darts.length){LV.v0=UN;LV.max0=liveMax();LV.vn=g.vn;LV.id=Date.now();LV.lastV=null;LV.pick=null}
   LV.darts.push(pos);
   if(!pos.miss)LV.frame=grabFull();
@@ -2406,12 +2457,12 @@ function liveUI(){
   if(lg)lg.innerHTML=pip?(g.type==='cricket'?crBoard(g):g.type==='practice'?prBoard(g):`<div class="board">${g.p.map((q,i)=>pcard(g,q,i)).join('')}</div>`):'';
   const msgs={start:'Starting camera…',error:'Couldn’t start the camera. Allow camera access for this site and try again.',
     needcal:'Line Oche up with your board to start. Keep the phone on a stand so it doesn’t move.',
-    watch:!LV.ref?'Hold still… getting a clear look at the board.':LV.cand||LV.mcand?'Dart? Checking…':LV.moved?'Movement… waiting for it to settle.':`Watching. Throw dart ${LV.darts.length+1}.`,
-    pull:'Visit scored. Pull your darts out – Oche resets when the board is clear.'};
+    watch:!LV.ref?'Hold still… getting a clear look at the board.':LV.cand||LV.mcand?'Dart seen…':`Watching. Throw dart ${LV.darts.length+1}.`,
+    pull:LV.extra?'Saw another dart. If one of these wasn’t thrown, tap Not thrown.':'Visit scored. Pull your darts out – Oche resets when the board is clear.'};
   m.textContent=(S.g.done?(g.type==='practice'?'Practice complete.'+(LV.state==='pull'?' Pull your darts out before going again.':''):'Game shot! Close the camera to see the match stats.'):(msgs[LV.state]||''))+(S.cfg.dbg?' · Recording test data':'')+(REC.mr?' · ● Recording video':'');
   const fixable=camValid(),w=LV.darts.length?'cur':(fixable&&LV.lastV&&LV.lastV.length?'prev':null);
   const arr=w==='cur'?LV.darts:w==='prev'?LV.lastV:[],ss=liveScores(arr),st=ss.reduce((a,d)=>a+dval(d),0);
-  const chips=arr.length?`<div class="chips">${w==='prev'?'<span class="lab">Last visit</span>':''}${ss.map((d,i)=>`<button class="chip${arr[i].flag?' flag':''}" data-l="pick" data-w="${w}" data-v="${i}" aria-label="Change ${d.l}">${d.l}</button>`).join('')}<span class="chip ctot">= ${st}</span></div>${fixable?'<p class="lstat">Tap a dart to change it.</p>':''}`:'';
+  const chips=arr.length?`<div class="chips">${w==='prev'?'<span class="lab">Last visit</span>':''}${ss.map((d,i)=>`<button class="chip${arr[i].flag?' flag':''}" data-l="pick" data-w="${w}" data-v="${i}" aria-label="Change ${d.l}">${d.l}</button>`).join('')}<span class="chip ctot">= ${st}</span></div>${fixable?'<p class="lstat">Tap a dart to change it or take it off.</p>':''}`:'';
   const showD=arr;
   const busy=LV.state==='start'||LV.state==='error';
   const lk=LK&&LK.role==='host'?(LK.status==='linked'?`<p class="lstat on">${LK.pm==='cam'?'Second camera linked':'Phone linked (stats only)'}</p>`:LK.status==='wait'?`<p class="lstat">On the other phone: open Oche → <b>Join a game</b> → enter <b class="code">${LK.code}</b></p>`:LK.status==='error'?`<p class="lstat">Couldn’t link: ${esc(LK.err||'check both phones are online')}</p>`:`<p class="lstat">Connecting…</p>`):'';
@@ -2420,6 +2471,7 @@ function liveUI(){
     (S.g.done&&g.type==='practice'?`<button class="ok" data-l="again">Go again</button>`:'')+
     (LV.state==='needcal'?`<button class="ok" data-l="cal">Line up board</button>`:'')+
     (fixable&&showD.length?`<button data-l="fix">Fix ${w==='prev'?'last visit':'visit'} on photo</button>`:'')+
+    (fixable&&arr.length?`<button data-l="ghost" data-w="${w}">Not thrown</button>`:'')+
     ((LV.state==='watch'||LV.state==='pull')&&LV.video&&!S.g.done?`<button data-l="add">Camera missed a dart</button>`:'')+
     (LV.state==='watch'&&LV.ref&&!S.g.done?`<button data-l="miss">Missed the board</button>`:'')+
     (LV.state==='pull'?`<button data-l="clear">Board’s clear</button>`:'')+
@@ -2433,13 +2485,29 @@ function liveUI(){
 /* Quick fix: tap a dart, tap its real score. The visit is rescored straight away. */
 function livePickHTML(){
   const p=LV.pick;if(!p)return'';
-  const arr=p.w==='prev'?LV.lastV:LV.darts;if(!p.add&&(!arr||!arr[p.i]))return'';
+  const arr=p.w==='prev'?LV.lastV:LV.darts;if(!p.add&&(!arr||!arr.length||!p.ghost&&!arr[p.i]))return'';
+  if(p.ghost)return `<div class="pick"><div class="box"><h2>Which dart wasn’t thrown?</h2><div class="mods">${liveScores(arr).map((d,i)=>`<button data-l="gonei" data-v="${i}">${i+1}: ${d.l}</button>`).join('')}</div><button class="alt" data-l="pcancel">Cancel</button></div></div>`;
   const cur=p.add?'':liveScores(arr)[p.i].l;
   return `<div class="pick"><div class="box"><h2>${p.add?`Add dart ${LV.darts.length+1} <span class="note">what did it score?</span>`:`Change dart ${p.i+1} <span class="note">now ${cur}</span>`}</h2>
    <div class="mods">${[[1,'Single'],[2,'Double'],[3,'Treble']].map(([m,l])=>`<button data-l="pm" data-v="${m}" class="${p.mod===m?'sel':''}">${l}</button>`).join('')}</div>
    <div class="nums">${Array.from({length:20},(_,i)=>`<button data-l="pn" data-v="${i+1}">${i+1}</button>`).join('')}</div>
    <div class="mods"><button data-l="pn" data-v="25">25</button><button data-l="pn" data-v="50">Bull</button><button data-l="pn" data-v="0">Miss</button></div>
-   ${p.add?'':'<button class="alt" data-l="fix">Move it on the photo instead</button>'}<button class="alt" data-l="pcancel">Cancel</button></div></div>`;
+   ${p.add?'':'<button class="alt" data-l="gone">Not thrown – take it off</button><button class="alt" data-l="fix">Move it on the photo instead</button>'}<button class="alt" data-l="pcancel">Cancel</button></div></div>`;
+}
+/* The camera scored a dart that was never thrown: take it off and carry on with the visit. */
+function liveRemove(w,i){
+  const arr=w==='prev'?LV.lastV:LV.darts;if(!arr||!arr[i])return;
+  if(!camValid()){toast('That visit can’t be changed any more – use Undo');return}
+  const l=liveScores(arr)[i].l,d=arr[i],x=w==='cur'?LV.extra:null;
+  if(d.dbgId)DBG.update(d.dbgId,{final:'not thrown',fixed:true,how:'not thrown'});else recEv('not thrown',{l,dart:i+1});
+  const L=lastCam;lastCam=null;for(let k=0;k<L.n;k++)undo();
+  S.toast='';LV.pick=null;LV.cand=LV.mcand=null;LV.extra=null;
+  /* darts from a visit already pulled out aren't on the board any more */
+  const nd=arr.filter((_,k)=>k!==i).map(q=>w==='prev'?{...q,off:true}:q);
+  LV.darts=nd;LV.lastV=null;
+  if(nd.length){const ds=liveScores(nd);applyCam(ds,{...L.snap,live:true});liveMark(nd);accFix(LV.id,ds)}else accFix(LV.id,[]);
+  if(x&&!S.g.done&&nd.length<LV.max0)liveDart(x);
+  toast(`Took off ${l}${x?` – counted ${liveScores([x])[0].l} instead`:''}`);render();liveSync();
 }
 function liveSet(w,i,n,m){
   const arr=w==='prev'?LV.lastV:LV.darts;if(!arr||!arr[i])return;
@@ -2463,6 +2531,9 @@ liveEl.addEventListener('click',e=>{
   if(a==='pick'){LV.pick={w:b.dataset.w,i:+b.dataset.v,mod:1};liveUI();return}
   if(a==='pm'){LV.pick.mod=LV.pick.mod===+b.dataset.v?1:+b.dataset.v;liveUI();return}
   if(a==='pn'){const p=LV.pick;LV.pick=null;if(p.add)liveAddMissed(+b.dataset.v,p.mod);else liveSet(p.w,p.i,+b.dataset.v,p.mod);liveUI();return}
+  if(a==='gone'){const p=LV.pick;LV.pick=null;if(p)liveRemove(p.w,p.i);liveUI();return}
+  if(a==='ghost'){const w=b.dataset.w,q=w==='prev'?LV.lastV:LV.darts;if(!q||!q.length)return;if(q.length>1){LV.pick={w,ghost:true};liveUI()}else liveRemove(w,0);return}
+  if(a==='gonei'){const p=LV.pick;LV.pick=null;if(p)liveRemove(p.w,+b.dataset.v);liveUI();return}
   if(a==='add'){LV.pick=null;liveMissedPhoto();return}
   if(a==='pcancel'){LV.pick=null;liveUI();return}
   if(a==='close'){liveClose();return}
