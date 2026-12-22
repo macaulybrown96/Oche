@@ -230,7 +230,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='22 Dec 2026, 7:56 PM';
+const VERSION='22 Dec 2026, 9:18 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -1039,6 +1039,9 @@ function vModal(){
     <button class="big" data-a="coOk">Confirm</button><button class="alt" data-a="mx">Cancel</button>`;
   }else if(m.t==='dbl'){
     b=`<h2>${m.bust?'Bust – ':''}darts at a double?</h2>${seg('dbl','',[0,1,2,3].map(x=>[x,x]))}<p class="note">Used for checkout %. Turn this off in Settings.</p><button class="alt" data-a="mx">Cancel</button>`;
+  }else if(m.t==='files'){
+    b=`<h2>Save your ${m.what}</h2><p class="note">It’s a big one, so it comes in ${SAVES.length} files that are small enough to upload. Tap each one to save it, then send them all.</p>
+    ${SAVES.map((f,i)=>`<button class="alt" data-a="saveFile" data-v="${i}">${f.done?'✓ Saved: ':''}${f.l} (${mbTxt(f.b.size)})</button>`).join('')}<button class="big" data-a="mx">Done</button>`;
   }else if(m.t==='hostlink'){
     const st=!LK?'Starting…':LK.status==='linked'?(LK.pm==='cam'?'Second camera linked':'Phone linked – stats will be shared'):LK.status==='wait'?'Waiting for the other phone…':LK.status==='error'?'Couldn’t link: '+(LK.err||''):'Connecting…';
     b=`<h2>Link a phone</h2><p class="note">On the other phone: open Oche → <b>Join a game</b> → enter this code.</p><div class="disp"><span class="n">${LK&&LK.code||'······'}</span></div><p class="lstat ${peerOn()?'on':''}">${esc(st)}</p>
@@ -2998,6 +3001,34 @@ function recStart(){
 function recStop(){const mr=REC.mr;if(!mr)return;recEv('stop',{});recSaveEv();try{if(mr.state!=='inactive')mr.stop()}catch(e){}REC.mr=null}
 async function recAll(){return await DB.tx('readonly',s=>s.getAll(),'rec')||[]}
 function recCount(){recAll().then(a=>{recN=new Set(a.filter(r=>r.kind==='chunk').map(r=>r.sid)).size;recMB=a.reduce((t,r)=>t+(r.blob?r.blob.size:0),0)/1048576;if(S&&S.scr==='setup'&&S.tab==='settings')render()})}
+/* ---------- exports in parts ----------
+   Upload sites turn very big files away, so a long recording is saved as several smaller videos. A recording is a short
+   header followed by many self-contained pieces a few seconds long. Each part is that header plus whole pieces, so it
+   plays on its own, and the pieces keep their original times. */
+const MAXPART=100*1048576,MAXDATA=10*1048576;
+/* where pieces start in b[from..to], as positions in the whole file */
+async function pieceStarts(b,from,to,mp4){
+  const u=new Uint8Array(await b.slice(from,Math.min(b.size,to+24)).arrayBuffer()),out=[],end=Math.min(u.length-20,to-from);
+  for(let i=0;i<end;i++){
+    if(mp4){if(u[i+4]===109&&u[i+5]===111&&u[i+6]===111&&u[i+7]===102&&u[i+12]===109&&u[i+13]===102&&u[i+14]===104&&u[i+15]===100)out.push(from+i)} /* moof, then mfhd */
+    else if(u[i]===0x1F&&u[i+1]===0x43&&u[i+2]===0xB6&&u[i+3]===0x75&&u[i+4]){const l=Math.clz32(u[i+4])-23;if(u[i+4+l]===0xE7)out.push(from+i)}} /* cluster, its size, then its time */
+  return out;
+}
+async function videoParts(b,mp4,max=MAXPART){
+  if(b.size<=max)return[b];
+  const first=(await pieceStarts(b,0,Math.min(b.size,4e6),mp4))[0];if(first==null)return[b];
+  const head=b.slice(0,first),step=8e6,out=[];let at=first;
+  while(b.size-at>max-first){let cut=null;const lim=at+max-first;
+    for(let hi=lim;hi>at&&cut==null;hi-=step){const c=(await pieceStarts(b,Math.max(at+1,hi-step),hi,mp4)).pop();if(c!=null)cut=c}
+    if(cut==null)break;
+    out.push(new Blob([head,b.slice(at,cut)],{type:b.type}));at=cut}
+  out.push(new Blob([head,b.slice(at)],{type:b.type}));return out;
+}
+const mbTxt=n=>n<1e5?'small':n<1048576*10?(n/1048576).toFixed(1)+' MB':Math.round(n/1048576)+' MB';
+function saveBlob(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+/* more than a couple of files: phones block a run of downloads from one tap, so list them and save each with its own tap */
+let SAVES=[];
+function askSave(what,files){SAVES=files;S.toast='';S.modal={t:'files',what};render()}
 async function exportRec(prev){
   if(window.top!==window){toast('Open Oche from its web link to export the recording');render();return}
   const all=await recAll();const ch=all.filter(r=>r.kind==='chunk').sort((a,b)=>a.id-b.id);if(!ch.length){toast('No recording yet');render();return}
@@ -3005,10 +3036,11 @@ async function exportRec(prev){
   const parts=ch.filter(r=>r.sid===sid),log=all.find(r=>r.kind==='log'&&r.sid===sid);
   const type=(log&&log.type)||parts[0].blob.type||'video/webm',ext=/mp4/.test(type)?'mp4':'webm';
   const t=new Date(sid),stamp=`${t.getFullYear()}${String(t.getMonth()+1).padStart(2,'0')}${String(t.getDate()).padStart(2,'0')}-${String(t.getHours()).padStart(2,'0')}${String(t.getMinutes()).padStart(2,'0')}`;
-  const dl=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),20000)};
+  const video=await videoParts(new Blob(parts.map(r=>r.blob),{type}),ext==='mp4'),n=video.length,names=video.map((v,i)=>`oche-camera-${stamp}${n>1?`-part${i+1}of${n}`:''}.${ext}`);
+  const lg=new Blob([JSON.stringify({app:'oche',kind:'camera-recording-log',version:1,oche:VERSION,ua:navigator.userAgent,started:sid,parts:names,events:log?log.ev:[]})],{type:'application/json'}),ln=`oche-camera-${stamp}-log.json`;
+  if(n>1){askSave('recording',[{l:'Log',b:lg,n:ln},...video.map((b,i)=>({l:`Video part ${i+1} of ${n}`,b,n:names[i]}))]);return}
   /* the small log first: phones often block a second download, and the video is the one people notice missing */
-  dl(new Blob([JSON.stringify({app:'oche',kind:'camera-recording-log',version:1,oche:VERSION,ua:navigator.userAgent,started:sid,events:log?log.ev:[]})],{type:'application/json'}),`oche-camera-${stamp}-log.json`);
-  setTimeout(()=>dl(new Blob(parts.map(r=>r.blob),{type}),`oche-camera-${stamp}.${ext}`),1200);
+  saveBlob(lg,ln);setTimeout(()=>saveBlob(video[0],names[0]),1200);
   toast('Saving 2 files: the video and its -log.json. If Chrome asks, allow multiple downloads');render();
 }
 function dbgCount(){DBG.count().then(n=>{dbgN=n||0;if(S&&S.scr==='setup'&&S.tab==='settings')render()})}
@@ -3029,11 +3061,11 @@ async function exportDbg(){
   if(window.top!==window){toast('Open Oche from its web link to export test data');render();return}
   const all=await DBG.all();if(!all||!all.length){toast('No test data yet');render();return}
   const b64=b=>b?new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)}):null;
-  const out=[];for(const s of all)out.push({...s,before:await b64(s.before),after:await b64(s.after)});
-  const blob=new Blob([JSON.stringify({app:'oche',kind:'camera-test-data',version:1,oche:VERSION,ua:navigator.userAgent,items:out})],{type:'application/json'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  const t=new Date();a.download=`oche-testdata-${t.getFullYear()}${String(t.getMonth()+1).padStart(2,'0')}${String(t.getDate()).padStart(2,'0')}-${String(t.getHours()).padStart(2,'0')}${String(t.getMinutes()).padStart(2,'0')}.json`;
-  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  const t=new Date(),stamp=`${t.getFullYear()}${String(t.getMonth()+1).padStart(2,'0')}${String(t.getDate()).padStart(2,'0')}-${String(t.getHours()).padStart(2,'0')}${String(t.getMinutes()).padStart(2,'0')}`;
+  const sets=[[]];let size=0;for(const s of all){const j=JSON.stringify({...s,before:await b64(s.before),after:await b64(s.after)});if(size&&size+j.length>MAXDATA){sets.push([]);size=0}sets[sets.length-1].push(j);size+=j.length+1}
+  const n=sets.length,files=sets.map((q,i)=>({l:`Test data part ${i+1} of ${n}`,n:`oche-testdata-${stamp}${n>1?`-part${i+1}of${n}`:''}.json`,
+    b:new Blob([JSON.stringify({app:'oche',kind:'camera-test-data',version:1,oche:VERSION,ua:navigator.userAgent,part:i+1,parts:n}).slice(0,-1),',"items":[',q.join(','),']}'],{type:'application/json'})}));
+  if(n>1)askSave('test data',files);else saveBlob(files[0].b,files[0].n);
 }
 async function exportShots(){
   if(window.top!==window){toast('Open Oche from its web link to export photos');render();return}
@@ -3134,7 +3166,7 @@ const A={
   mb:v=>S.modal.b=+v,
   coOk:()=>{const m=S.modal;S.modal=null;commitCo(m)},
   dbl:v=>{const m=S.modal;S.modal=null;commit(m.v,m.bust,+v)},
-  mx:()=>{if(S.modal&&S.modal.t==='bull'){S.modal=null;S.scr='setup';return}S.modal=null},
+  mx:()=>{if(S.modal&&S.modal.t==='bull'){S.modal=null;S.scr='setup';return}if(S.modal&&S.modal.t==='files')SAVES=[];S.modal=null},
   clr:()=>S.modal={t:'clr'},
   clrOk:()=>{H=[];store(HK,H);S.modal=null},
   photo:()=>camShoot(),
@@ -3151,6 +3183,7 @@ const A={
   getVersion:()=>{persist();location.reload()},
   clrRec:()=>{recDrop(-1).then(()=>{toast('Recording deleted');recCount()})},
   exportDbg:()=>{exportDbg()},
+  saveFile:v=>{const f=SAVES[+v];if(f){saveBlob(f.b,f.n);f.done=true;render()}},
   clrDbg:()=>{DBG.clear().then(dbgCount)},
   join:()=>{S.modal={t:'join',code:'',mode:'stats'}},
   jm:v=>{S.modal.mode=v},
@@ -3271,10 +3304,11 @@ const INFO=()=>{
   exportShots:{n:'Export photos',d:'Saves the board photos as one file, so you can send it to the developer.'},
   forgetcal:{n:'Forget board position',d:'Clears where the camera thinks your board is. Use it if you’ve moved the board or the phone and scores are wrong. You line it up again next time.'},
   dbg:{n:'Collect test data',d:'For helping to improve the camera. You don’t need it for playing.',v:onoff('Saves before and after pictures of each dart, and any corrections you make. It uses some storage.','Nothing is collected.')},
-  exportDbg:{n:'Export test data',d:'Saves the collected pictures and corrections as one file to send to the developer.'},
+  exportDbg:{n:'Export test data',d:'Saves the collected pictures and corrections as a file to send to the developer. A lot of data comes as several smaller files.'},
   clrDbg:{n:'Clear test data',d:'Deletes the collected test data from this device straight away.'},
   rec:{n:'Record the camera',d:'For helping to improve the camera. You don’t need it for playing.',v:onoff('Films the board whenever the live camera is open. It uses about 10 MB a minute.','Nothing is filmed.')},
-  exportRec:{n:'Export recording',d:'Saves the latest video and its log as files to send to the developer.'},
+  exportRec:{n:'Export recording',d:'Saves the latest video and its log as files to send to the developer. A long video comes in parts of about 6 minutes, so they’re small enough to upload.'},
+  saveFile:{n:'Save this file',d:'Saves this one file to your device. Save every file in the list, then send them all.'},
   exportRecPrev:{n:'Export the one before',d:'Saves the recording made before the latest one.'},
   getVersion:{n:'Update now',d:'Loads the newest version of Oche. Your settings, stats and saved recordings stay as they are.'},
   clrRec:{n:'Delete recording',d:'Deletes the saved video from this device straight away and frees up space.'},
