@@ -154,6 +154,7 @@ select{font:16px Inter,sans-serif;min-height:44px;padding:0 10px;border-radius:1
 .drill.guide{background:var(--on);border:2px solid var(--red);margin-bottom:12px}
 .drill .note{margin:0}
 .drill .ok{background:var(--red);color:#fff;height:52px;font-size:22px;margin-top:auto}
+.dgo{display:grid;grid-template-columns:2fr 3fr;gap:8px;margin-top:auto}.drill .ok.cam{background:var(--grn)}
 .dh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .dh b{font:700 24px 'Barlow Condensed',sans-serif}
 .pb{background:var(--grn);color:#fff;border-radius:8px;padding:2px 10px;font:600 16px 'Barlow Condensed',sans-serif;white-space:nowrap}
@@ -290,7 +291,9 @@ const defaults=()=>({scr:'setup',tab:'play',cfg:{
   pr:{}},g:null,undo:[],inp:'',mod:1,modal:null,toast:'',prac:{}});
 function persist(){store(KEY,{...S,toast:'',modal:null,undo:S.undo.slice(-60)})}
 function toast(t){S.toast=t;clearTimeout(tt);tt=setTimeout(()=>{S.toast='';render()},2000)}
-function pushUndo(){S.undo.push(JSON.stringify(S.g));if(S.undo.length>150)S.undo.shift()}
+/* UN counts scored steps, so a camera visit still knows how many to take back once the undo list is full */
+let UN=0;
+function pushUndo(){UN++;S.undo.push(JSON.stringify(S.g));if(S.undo.length>150)S.undo.shift()}
 const blankStats=()=>({d:0,dr:0,pts:0,f9p:0,f9d:0,t180:0,t140:0,t100:0,hi:0,coH:0,coA:0,best:0,marks:0,legs:0});
 
 /* ---------- caller voice (phone's own speech, en-GB where available) ---------- */
@@ -402,6 +405,7 @@ function dart(n,mm){
 }
 function undo(){
   if(!S.undo.length)return;
+  UN--;
   if(S.g&&S.g.done&&S.g.hid){H=H.filter(h=>h.id!==S.g.hid);store(HK,H);if(LK&&LK.role==='host')linkSend({t:'del',id:S.g.hid})}
   if(S.g&&S.g.done&&S.g.type==='practice')pracUnsave(S.g);
   S.g=JSON.parse(S.undo.pop());S.scr='game';S.inp='';S.mod=1;setRO({fat:S.g.fat,fav:S.cfg.fav});toast('Undone');
@@ -732,7 +736,8 @@ const DR={
     init(g,pd){pd.st=[];for(let x=10;x<=15;x++)pd.st.push(['sh',x]);for(let x=1;x<=20;x++)pd.st.push(['d',x]);pd.st.push(['d',25]);for(let x=15;x<=20;x++)pd.st.push(['sh',x]);pd.i=0;pd.pts=0},
     lbl:s=>s[0]==='sh'?`${s[1]} (Shanghai)`:s[1]===25?'Bull':'D'+s[1],
     dart(g,pd,n,m){const s=pd.st[pd.i];
-      if(s[0]==='d'){const h=s[1]===25?n===50:(n===s[1]&&m===2);if(h)pd.pts+=s[1]===25?100:50;pd.i++;return pd.i>=pd.st.length?'end':'visit'}
+      if(s[0]==='d'){const h=s[1]===25?n===50:(n===s[1]&&m===2);if(h)pd.pts+=s[1]===25?100:50;pd.i++;if(pd.i>=pd.st.length)return 'end';
+        return g.visit.length===3||pd.st[pd.i][0]==='sh'?'visit':undefined} /* three darts to a visit, one at each double */
       if(n===s[1])pd.pts+=n*m;
       if(g.visit.length<3)return;const ms=new Set(g.vd.filter(([a])=>a===s[1]).map(([,b])=>b));if(ms.has(1)&&ms.has(2)&&ms.has(3)){pd.pts+=100;toast('Shanghai! +100')}
       pd.i++;return pd.i>=pd.st.length?'end':'visit'},
@@ -746,6 +751,7 @@ function startDrill(id,o,chain){
   const c=S.cfg;
   S.g={type:'practice',drill:id,chain:chain||null,ci:0,cres:[],t0:Date.now(),brk:false,legsN:1,setsN:1,leg:1,set:1,legInSet:1,first:0,ls:0,cur:0,round:1,visit:[],vd:[],vn:1,done:false,win:null,
     p:[{name:(c.names[0]||'Player 1').trim()||'Player 1',L:0,St:0,lv:0,ld:0,s:blankStats()}],pd:{o:{...DR[id].def,...o}}};
+  if(LV){S.g.vn=(LV.vn||0)+1;LV.lastV=null;lastCam=null} /* camera still open from the last go */
   S.undo=[];S.mod=1;S.modal=null;S.scr='game';setRO({fat:false,fav:c.fav});
   DR[id].init(S.g,S.g.pd);callTurn(S.g);
 }
@@ -764,7 +770,8 @@ const PR={
     if(g.chain&&g.ci<g.chain.length-1){g.ci++;const st=g.chain[g.ci];g.drill=st.d;g.pd={o:{...DR[st.d].def,...st.o}};DR[st.d].init(g,g.pd);g.visit=[];g.vd=[];g.vn++;toast(`${res.text} – next: ${DR[st.d].name}`);PR.call(g);return}
     endMatch(g,0);
   },
-  head(g){const h=DR[g.drill].head(g,g.pd);return{name:DR[g.drill].name,big:h.big,hint:h.hint||null,info:h.info}},
+  head(g){if(g.done){const r=g.cres[g.cres.length-1];return{name:DR[g.drill].name,big:'Done',hint:null,info:esc(r?r.text:'')}}
+    const h=DR[g.drill].head(g,g.pd);return{name:DR[g.drill].name,big:h.big,hint:h.hint||null,info:h.info}},
   stats(){return[]}
 };
 function pracSave(g){
@@ -774,7 +781,9 @@ function pracSave(g){
     if(pb)P.best=r.score;P.runs.push({t:Date.now(),score:r.score,text:r.text});if(P.runs.length>50)P.runs.shift();g.saved.push(r.id)}
   if(g.pd&&g.pd.per){const D=S.prac.dblStats=S.prac.dblStats||{};for(const[t,[h,a]]of Object.entries(g.pd.per)){D[t]=D[t]||[0,0];D[t][0]+=h;D[t][1]+=a}}
 }
-function pracUnsave(g){for(const id of (g.saved||[])){const P=S.prac[id];if(!P)continue;P.runs.pop();const lower=DR[id].lower;P.best=P.runs.length?P.runs.reduce((b,r)=>b==null||(lower?r.score<b:r.score>b)?r.score:b,null):null}g.saved=[]}
+function pracUnsave(g){for(const id of (g.saved||[])){const P=S.prac[id];if(!P)continue;P.runs.pop();const lower=DR[id].lower;P.best=P.runs.length?P.runs.reduce((b,r)=>b==null||(lower?r.score<b:r.score>b)?r.score:b,null):null}
+  const D=S.prac.dblStats;if(D&&(g.saved||[]).length&&g.pd&&g.pd.per)for(const[t,[h,a]]of Object.entries(g.pd.per))if(D[t]){D[t][0]-=h;D[t][1]-=a}
+  g.saved=[]}
 
 const GAMES={x01:X01,cricket:CR,atc:ATC,shanghai:SH,killer:KIL,halve:mkHV('halve'),bermuda:mkHV('bermuda'),countup:CU,gotcha:GOT,practice:PR};
 const GLIST=[['x01','X01 (501)'],['cricket','Cricket'],['atc','Around the Clock'],['shanghai','Shanghai'],['killer','Killer'],['halve','Halve-It'],['bermuda','Bermuda'],['countup','Count-Up'],['gotcha','Gotcha']];
@@ -833,10 +842,10 @@ function vPractice(){
   const card=id=>{const d=DR[id],o={...d.def,...(pr[id]||{})},P=S.prac[id];
     return `<div class="drill"><div class="dh"><b>${d.name}</b>${P&&P.best!=null?`<span class="pb">Best ${P.best}</span>`:''}</div><p class="note">${d.desc}</p>
     ${d.opts.map(([k,l,opts])=>`<div class="dopt"><span>${l}</span><div class="seg">${opts.map(([v,t])=>`<button data-a="po" data-v="${id}|${k}|${v}" class="${String(o[k])===String(v)?'sel':''}">${t}</button>`).join('')}</div></div>`).join('')}
-    <button class="ok" data-a="drill" data-v="${id}">Start</button></div>`};
+    <div class="dgo"><button class="ok" data-a="drill" data-v="${id}">Start</button><button class="ok cam" data-a="drillcam" data-v="${id}">Start with camera</button></div></div>`};
   return `${live?`<div class="resrow"><button class="big" data-a="resume" style="background:var(--grn)">Resume practice</button><button class="alt" data-a="cancelg">Cancel practice</button></div>`:''}
-  <div class="drill guide"><div class="dh"><b>Guided 30-minute session</b></div><p class="note">${GUIDE.map(s=>`${s.why}: ${DR[s.d].name}`).join(' → ')}. A break reminder comes at 25 minutes.</p><button class="ok" data-a="guide">Start session</button></div>
-  <p class="note">Turn on the caller in Settings and the phone will speak each target or number. With the live camera on, hits are marked automatically.</p>
+  <div class="drill guide"><div class="dh"><b>Guided 30-minute session</b></div><p class="note">${GUIDE.map(s=>`${s.why}: ${DR[s.d].name}`).join(' → ')}. A break reminder comes at 25 minutes.</p><div class="dgo"><button class="ok" data-a="guide">Start</button><button class="ok cam" data-a="guidecam">Start with camera</button></div></div>
+  <p class="note">Turn on the caller in Settings and the phone will speak each target or number. Start with camera scores your darts for you, or tap Live camera at any point during a drill.</p>
   <div class="drills">${PRL.map(card).join('')}</div>`;
 }
 /* ---------- player stats ----------
@@ -1262,10 +1271,10 @@ function saveShot(c,ds){
   },'image/jpeg',.8);
 }
 function applyCam(ds,snap){
-  const g0=S.g,vn0=g0.vn,b=S.undo.length,list=ds.slice();
+  const g0=S.g,vn0=g0.vn,b=UN,list=ds.slice();
   if(g0.type==='x01'&&g0.mode==='total'&&!(snap&&snap.live))while(list.length<3)list.push({n:0,m:1,l:'Miss'});
   for(const d of list){const g=S.g;if(g.done||g.vn!==vn0)break;dart(d.n,d.m)}
-  lastCam={n:S.undo.length-b,after:JSON.stringify(S.g),snap,ds};
+  lastCam={n:UN-b,after:JSON.stringify(S.g),snap,ds};
 }
 function camFix(){
   if(!camValid())return;
@@ -1287,7 +1296,7 @@ function liveMissedPhoto(){
     const darts=map(LV.darts),max=Math.max(LV.max0||3,darts.length);
     cam={img,w,h,cal,darts,max,id:LV.id,live:true,step:'darts',fix:true,orig:L.ds,origCam:L.snap,sel:darts.length<max?darts.length:darts.length-1,missed:darts.length<max?darts.length+1:0};
   }else{
-    LV.v0=S.undo.length;LV.max0=liveMax();LV.vn=S.g.vn;LV.id=Date.now();LV.lastV=null;
+    LV.v0=UN;LV.max0=liveMax();LV.vn=S.g.vn;LV.id=Date.now();LV.lastV=null;
     cam={img,w,h,cal,darts:[],max:LV.max0,id:LV.id,live:true,step:'darts',fix:true,orig:null,sel:0,missed:1};
   }
   LV.frame=img;camOpen();
@@ -1306,6 +1315,7 @@ const liveMax=()=>3-(S.g&&S.g.visit?S.g.visit.length:0);
 function liveScores(arr=LV.darts){return arr.map(d=>d.over?d.over:d.out?{n:0,m:1,l:'Out'}:d.miss||!LV.Hf?{n:0,m:1,l:'Miss'}:hit(ap(LV.Hf,[d.x,d.y])))}
 async function liveOpen(helper){
   if(!navigator.mediaDevices?.getUserMedia||!camAllowed()){toast('Live camera works on the Oche web link: macaulybrown96.github.io/Oche');return}
+  if(!helper&&S.g.type==='practice')S.prCam=true;
   liveEl.hidden=false;document.body.style.overflow='hidden';
   liveEl.innerHTML=`<div class="cin"><div class="lhead" id="lhead"></div><div id="lgame"></div><div class="lwrap" data-l="big"><video id="lvid" playsinline muted autoplay></video><canvas id="lov"></canvas></div><canvas id="llp" class="lp"></canvas><p class="ins" id="lmsg"></p><div class="cc" id="lctl"></div></div>`;
   LV={darts:[],state:'start',ref:null,pframe:null,still:0,moved:false,helper:!!helper};
@@ -1353,6 +1363,7 @@ async function camFlip(){
 function liveClose(){
   if(!LV)return;
   if(LV.helper&&LK){LK.pm='stats';linkSend({t:'hello',mode:'stats'});S.scr='join'}
+  if(!LV.helper&&S.g&&S.g.type==='practice'&&!S.g.done)S.prCam=false;
   clearTimeout(LV.timer);recStop();
   if(LV.stream)LV.stream.getTracks().forEach(t=>t.stop());
   try{LV.wake?.release()}catch(e){}
@@ -1875,7 +1886,7 @@ function liveAddMissed(n,m){
 /* Score one dart straight away. Remembers the visit so Fix can undo and redo it. */
 function liveDart(pos){
   const g=S.g;
-  if(!LV.darts.length){LV.v0=S.undo.length;LV.max0=liveMax();LV.vn=g.vn;LV.id=Date.now();LV.lastV=null;LV.pick=null}
+  if(!LV.darts.length){LV.v0=UN;LV.max0=liveMax();LV.vn=g.vn;LV.id=Date.now();LV.lastV=null;LV.pick=null}
   LV.darts.push(pos);
   if(!pos.miss)LV.frame=grabFull();
   const d=pos.miss?{n:0,m:1,l:'Miss'}:pos.over?pos.over:hit(ap(LV.Hf,[pos.x,pos.y]));
@@ -1886,7 +1897,7 @@ function liveDart(pos){
 }
 function liveMark(arr=LV.darts){
   const img=LV.frame||grabFull();
-  lastCam={n:S.undo.length-LV.v0,after:JSON.stringify(S.g),ds:liveScores(arr),
+  lastCam={n:UN-LV.v0,after:JSON.stringify(S.g),ds:liveScores(arr),
     snap:{img,w:LV.vw,h:LV.vh,cal:S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]),darts:arr.map(d=>d.miss||d.out?{miss:true,dbgId:d.dbgId}:{x:d.x,y:d.y,dbgId:d.dbgId,...(d.over?{over:d.over}:{}),...(d.manual?{manual:true}:{})}),max:LV.max0,id:LV.id,live:true}};
 }
 const liveEnded=()=>!LV.darts.length||S.g.done||S.g.vn!==LV.vn;
@@ -2387,7 +2398,7 @@ function liveUI(){
   if(LV.helper)return helperUI();
   const g=S.g,hd=GAMES[g.type].head(g),r=hd.hint,sc=liveScores(),tot=sc.reduce((a,d)=>a+dval(d),0);
   const h=document.getElementById('lhead'),m=document.getElementById('lmsg'),c=document.getElementById('lctl');if(!h)return;
-  h.innerHTML=`${LV.state==='pull'?'Next: ':''}<b>${esc(hd.name)}</b> <span class="n">${esc(String(hd.big))}</span>${r?` <span class="rt">${r.join(' ')}</span>`:''}${hd.info?` <span class="lstat">${hd.info}</span>`:''}`;
+  h.innerHTML=`${LV.state==='pull'&&!g.done?'Next: ':''}<b>${esc(hd.name)}</b> <span class="n">${esc(String(hd.big))}</span>${r?` <span class="rt">${r.join(' ')}</span>`:''}${hd.info?` <span class="lstat">${hd.info}</span>`:''}`;
   const ended=LV.darts.length&&liveEnded();
   /* in play the camera shrinks to a box in the corner and the scoreboard takes the screen; tap the box to swap */
   const cin=h.parentElement,pip=!LV.big&&S.cal&&(LV.state==='watch'||LV.state==='pull'||LV.state==='review'),lg=document.getElementById('lgame');
@@ -2397,7 +2408,7 @@ function liveUI(){
     needcal:'Line Oche up with your board to start. Keep the phone on a stand so it doesn’t move.',
     watch:!LV.ref?'Hold still… getting a clear look at the board.':LV.cand||LV.mcand?'Dart? Checking…':LV.moved?'Movement… waiting for it to settle.':`Watching. Throw dart ${LV.darts.length+1}.`,
     pull:'Visit scored. Pull your darts out – Oche resets when the board is clear.'};
-  m.textContent=(S.g.done?'Game shot! Close the camera to see the match stats.':(msgs[LV.state]||''))+(S.cfg.dbg?' · Recording test data':'')+(REC.mr?' · ● Recording video':'');
+  m.textContent=(S.g.done?(g.type==='practice'?'Practice complete.'+(LV.state==='pull'?' Pull your darts out before going again.':''):'Game shot! Close the camera to see the match stats.'):(msgs[LV.state]||''))+(S.cfg.dbg?' · Recording test data':'')+(REC.mr?' · ● Recording video':'');
   const fixable=camValid(),w=LV.darts.length?'cur':(fixable&&LV.lastV&&LV.lastV.length?'prev':null);
   const arr=w==='cur'?LV.darts:w==='prev'?LV.lastV:[],ss=liveScores(arr),st=ss.reduce((a,d)=>a+dval(d),0);
   const chips=arr.length?`<div class="chips">${w==='prev'?'<span class="lab">Last visit</span>':''}${ss.map((d,i)=>`<button class="chip${arr[i].flag?' flag':''}" data-l="pick" data-w="${w}" data-v="${i}" aria-label="Change ${d.l}">${d.l}</button>`).join('')}<span class="chip ctot">= ${st}</span></div>${fixable?'<p class="lstat">Tap a dart to change it.</p>':''}`:'';
@@ -2406,6 +2417,7 @@ function liveUI(){
   const lk=LK&&LK.role==='host'?(LK.status==='linked'?`<p class="lstat on">${LK.pm==='cam'?'Second camera linked':'Phone linked (stats only)'}</p>`:LK.status==='wait'?`<p class="lstat">On the other phone: open Oche → <b>Join a game</b> → enter <b class="code">${LK.code}</b></p>`:LK.status==='error'?`<p class="lstat">Couldn’t link: ${esc(LK.err||'check both phones are online')}</p>`:`<p class="lstat">Connecting…</p>`):'';
   const ac=accStats(linked()?'two':'one');
   c.innerHTML=chips+lk+(S.cal&&LV.state!=='needcal'&&!busy?`<p class="lstat">${LV.big?'Tap the camera to shrink it.':'Tap the camera box to make it bigger.'}</p>`:'')+(ac.n?`<p class="lstat">Camera so far (${linked()?'two phones':'one phone'}): ${ac.right}/${ac.n} right${ac.missed?` · ${ac.missed} missed`:''}</p>`:'')+
+    (S.g.done&&g.type==='practice'?`<button class="ok" data-l="again">Go again</button>`:'')+
     (LV.state==='needcal'?`<button class="ok" data-l="cal">Line up board</button>`:'')+
     (fixable&&showD.length?`<button data-l="fix">Fix ${w==='prev'?'last visit':'visit'} on photo</button>`:'')+
     ((LV.state==='watch'||LV.state==='pull')&&LV.video&&!S.g.done?`<button data-l="add">Camera missed a dart</button>`:'')+
@@ -2414,7 +2426,7 @@ function liveUI(){
     (!busy&&LV.state!=='needcal'?`<button data-l="cal">Re-line up board</button>`:'')+
     (!LK&&LV.state!=='needcal'&&!busy?`<button data-l="link">Link a second phone</button>`:'')+
     (LK?`<button data-l="unlink">Unlink phone</button>`:'')+
-    `<button data-l="close">Close camera</button>`;
+    `<button data-l="close">${S.g.done&&g.type==='practice'?'See results':'Close camera'}</button>`;
   c.insertAdjacentHTML('beforeend',livePickHTML());
   fitPanel(liveEl);liveDraw();
 }
@@ -2454,6 +2466,7 @@ liveEl.addEventListener('click',e=>{
   if(a==='add'){LV.pick=null;liveMissedPhoto();return}
   if(a==='pcancel'){LV.pick=null;liveUI();return}
   if(a==='close'){liveClose();return}
+  if(a==='again'){A.again();render();liveUI();return}
   if(a==='link'){linkHost();return}
   if(a==='unlink'){linkStop();liveUI();return}
   if(a==='cal'){calibStart();return}
@@ -2761,9 +2774,11 @@ const A={
   hist:()=>{S.scr='setup';S.tab='stats'},
   rematch:()=>{S.cfg.names.push(S.cfg.names.shift());newGame()},
   po:v=>{const[id,k,x]=v.split('|');const d=DR[id].def[k];S.cfg.pr[id]={...(S.cfg.pr[id]||{}),[k]:typeof d==='number'?+x:typeof d==='boolean'?x==='true':x}},
-  drill:v=>startDrill(v,S.cfg.pr[v]||{}),
-  guide:()=>startDrill(GUIDE[0].d,GUIDE[0].o,GUIDE),
-  again:()=>{const g=S.g;if(g.chain)startDrill(GUIDE[0].d,GUIDE[0].o,GUIDE);else startDrill(g.cres[0].id,S.cfg.pr[g.cres[0].id]||{})},
+  drill:v=>{S.prCam=false;startDrill(v,S.cfg.pr[v]||{})},
+  drillcam:v=>{startDrill(v,S.cfg.pr[v]||{});liveOpen()},
+  guide:()=>{S.prCam=false;startDrill(GUIDE[0].d,GUIDE[0].o,GUIDE)},
+  guidecam:()=>{startDrill(GUIDE[0].d,GUIDE[0].o,GUIDE);liveOpen()},
+  again:()=>{const g=S.g;if(g.chain)startDrill(GUIDE[0].d,GUIDE[0].o,GUIDE);else startDrill(g.cres[0].id,S.cfg.pr[g.cres[0].id]||{});if(S.prCam&&!LV)liveOpen()},
   qh:v=>{const[n,m]=v.split('|').map(Number);dart(n,m)},
   undo:()=>undo(),
   cancelg:()=>{S.modal={t:'cancelg'}},
