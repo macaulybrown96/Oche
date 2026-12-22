@@ -229,6 +229,8 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 {
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
+const VERSION='22 Dec 2026, 7:56 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -946,7 +948,8 @@ function vSettings(){
     <p class="note" style="margin:8px 0">While on, the live camera films the board for the whole time it’s open, along with a log of every dart it spotted, ignored or you fixed. Export it and send both files to the developer, who can play the match back through Oche dart by dart. About 10 MB a minute; the latest recording is kept on this device, and the one before it until the new one is 3 minutes long.${recMB?` Saved now: ${recMB.toFixed(1)} MB.`:''}</p>
     ${recMB?`<div class="seg"><button data-a="exportRec">Export recording</button>${recN>1?`<button data-a="exportRecPrev">Export the one before</button>`:''}<button data-a="clrRec">Delete recording</button></div>`:''}
     <h3 style="margin-top:12px">Camera accuracy (testing)</h3>${accLine('one','One phone')+accLine('two','Two phones')||'<p class="note" style="margin:0 0 6px">Play a few visits with the live camera and the results show here.</p>'}
-    ${(S.acc||[]).length?`<div class="seg"><button data-a="accReset">Reset accuracy</button></div>`:''}`)}`;
+    ${(S.acc||[]).length?`<div class="seg"><button data-a="accReset">Reset accuracy</button></div>`:''}`)}
+  <p class="note" style="text-align:center">Oche version: ${VERSION}</p>`;
 }
 /* player cards for each game */
 function pcard(g,q,i){
@@ -1058,11 +1061,22 @@ function vModal(){
   }
   return `<div class="ov"><div class="box" role="dialog" aria-modal="true">${b}</div></div>`;
 }
+/* ---------- a newer version ----------
+   Browsers can keep showing an old copy of the page after an update. Ask the site for a fresh one now and then, and if it
+   is newer offer it, but only between games. */
+let newVersion='',verAt=0;
+const newVersionBar=()=>newVersion?`<div class="hint" style="margin:0 0 12px"><span style="flex:1">A newer version of Oche is ready.</span><button class="btn pri" style="width:auto;flex:none" data-a="getVersion">Update now</button></div>`:'';
+async function checkVersion(){
+  if(!/\.github\.io$/.test(location.hostname)&&!window.__verTest||Date.now()-verAt<6e4)return;verAt=Date.now();
+  try{const r=await fetch(location.pathname,{cache:'reload'});if(!r.ok)return;const m=(await r.text()).match(/const VERSION='([^']+)'/);
+    if(m&&m[1]!==VERSION&&m[1]!==newVersion){newVersion=m[1];if(S.scr==='setup'&&!S.modal)render()}}catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkVersion()});
 function render(){
   const g=S.g,inGame=(S.scr==='game'||S.scr==='end')&&g;
   sub.textContent=S.scr==='game'&&g?(g.type==='practice'?'practice':`${GAMES[g.type].title(g)} · ${g.setsN>1?'Set '+g.set+' · ':''}Leg ${g.leg}`):'darts scorer';
   topb.innerHTML=S.scr==='game'?`<button data-a="undo" ${S.undo.length?'':'disabled'}>Undo</button> <button data-a="cancelg">Cancel</button> <button data-a="menu">Menu</button>`:'';
-  const body=S.scr==='join'?vJoin():S.scr==='sess'?vSess():S.scr==='game'&&g?vGame():S.scr==='end'&&g?vEnd():(tabs()+({play:vPlay,practice:vPractice,stats:vStats,settings:vSettings}[S.tab]||vPlay)());
+  const body=S.scr==='join'?vJoin():S.scr==='sess'?vSess():S.scr==='game'&&g?vGame():S.scr==='end'&&g?vEnd():(tabs()+newVersionBar()+({play:vPlay,practice:vPractice,stats:vStats,settings:vSettings}[S.tab]||vPlay)());
   app.innerHTML=body+vModal()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');
   persist();linkState();
 }
@@ -1233,7 +1247,7 @@ function camBind(){
 camEl.addEventListener('click',e=>{
   const b=e.target.closest('[data-c]');if(!b||b.disabled||!cam)return;
   const a=b.dataset.c,c=cam;
-  if(a==='calok'&&c.calOnly){const old=S.cal;S.cal=c.cal.map(([x,y])=>[x/c.w,y/c.h]);S.dartLen=[];persist();camClose();if(LV){livePrep();reLined(old)}return}
+  if(a==='calok'&&c.calOnly){const old=S.cal;S.cal=c.cal.map(([x,y])=>[x/c.w,y/c.h]);S.dartLen=[];S.seenLen=[];persist();camClose();if(LV){livePrep();reLined(old)}return}
   if(a==='calok')c.step='darts';
   else if(a==='calreset'){if(!c.live&&!c.fix){camClose();camShoot();return}c.cal=[]}
   else if(a==='recal'){c.cal=[];c.step='cal'}
@@ -1569,8 +1583,11 @@ function dartShape(pts){
   const cnt=new Map();let best=-1,bc=0;for(let i=0;i<n;i++){if(!M[pts[i]])continue;const r=fd(i),c=(cnt.get(r)||0)+1;cnt.set(r,c);if(c>bc){bc=c;best=r}}
   let idx=[];for(let i=0;i<n;i++)if(fd(i)===best)idx.push(i);
   const stats=I=>{let t0=1e9,t1=-1e9,s1=0,s2=0;for(const i of I){if(T[i]<t0)t0=T[i];if(T[i]>t1)t1=T[i];s1+=V[i];s2+=V[i]*V[i]}const m=I.length;return{t0,t1,ext:t1-t0,wid:Math.sqrt(Math.max(0,s2/m-(s1/m)**2))}};
-  const rb=Math.sqrt(LV.area/Math.PI),A=LV.area,wmax=Math.max(4,rb*.1),frac=bc/nIn;
-  let st=stats(idx);
+  const rb=Math.sqrt(LV.area/Math.PI),A=LV.area,wmax=Math.max(4,rb*.1);let frac=bc/nIn,st=stats(idx);
+  /* a dark dart over a black part of the board shows as two pieces, barrel and flight: take them together if they lie on one line and are no longer than a dart */
+  if(frac<.6){const big=[...cnt].filter(e=>e[0]!==best&&e[1]>=nIn*.2).sort((a,b)=>b[1]-a[1])[0];
+    if(big){const I2=idx.slice();for(let i=0;i<n;i++)if(fd(i)===big[0])I2.push(i);const s2=stats(I2),fr=(bc+big[1])/nIn;
+      if(fr>=.75&&s2.wid<=wmax&&s2.ext>=2*u[2]&&s2.ext<=dartLen()*u[2]*1.35){idx=I2;st=s2;frac=fr}}}
   /* too wide: often the new dart plus a dart it knocked, or a flight seen side-on next to another. Keep the strongest
      straight band along the darts' direction if it holds most of the change */
   if(st.wid>wmax){const bw=Math.max(8,rb*.08),o=idx.slice().sort((a,b)=>V[a]-V[b]);let bi=0,bn=0;
@@ -1597,22 +1614,42 @@ function dartShape(pts){
   for(const j of sel){const x=j%pw,y=j/pw|0;if(x<pw*.03||x>pw*.97||y<ph*.03||y>ph*.97){edge=true;break}}
   return{ok:!why,why,sel,frac,ext,wid,u,fe:[fx/fc,fy/fc],edge,tip:[tx*LV.vw/pw,ty*LV.vh/LV.ph],q:Math.min(1,frac*Math.min(1,.4+ext/20))};
 }
+/* ---------- how long a dart looks ----------
+   A dart is about 15 cm from its point to the back of its flight and leans only a few degrees. With the phone's place known
+   from the line-up, that says how long it looks in the picture from where its flight is seen. That guess is mixed with
+   what your darts turn out to be: from points you fix on the photo, and from darts whose two ends are both clearly seen. */
+const DART_MM=150,LEAN0=1.5;
+function camRay(x,y){const c=LV.cam,d=[(x-c.cx)/c.f,(y-c.cy)/c.f,1],n=c.r3.map(v=>v*c.s),q=v=>v[0]*d[0]+v[1]*d[1]+v[2]*d[2],w=v=>-(v[0]*c.t[0]+v[1]*c.t[1]+v[2]*c.t[2]);return{o:[w(c.r1),w(c.r2),w(n)],d:[q(c.r1),q(c.r2),q(n)]}}
+const med=a=>{const s=a.slice().sort((x,y)=>x-y),n=s.length;return n%2?s[n>>1]:(s[n/2-1]+s[n/2])/2};
+/* where the point of a dart usually is, on the board in mm, when the back of its flight is at F in the small picture */
+function usualTip(F){
+  if(!LV.cam)return null;const q=camRay(F[0],F[1]);if(Math.abs(q.d[2])<1e-6)return null;let T=[0,0];
+  for(let i=0;i<5;i++){const X=Math.tan((LEAN0-5*T[0]/100)*Math.PI/180),Y=-Math.tan((-1+2*T[1]/100)*Math.PI/180),n=DART_MM/Math.hypot(X,Y,1),z=(n-q.o[2])/q.d[2];if(!(z>0))return null;T=[q.o[0]+q.d[0]*z-X*n,q.o[1]+q.d[1]*z-Y*n];const r=Math.hypot(...T);if(r>220){T[0]*=220/r;T[1]*=220/r}}
+  return T;
+}
+/* the same length in units of dartDir's 40 mm, for a dart with its flight at F (or one in the middle of the board) */
+function dartLen(F){
+  const k=LV.vw/LV.pw;if(!LV.cam||!LV.Hi)return 4.7;if(!F){const p=ap(LV.Hi,[0,0]),u=dartDir(p[0]/k,p[1]/k);if(!u)return 4.7;F=[p[0]/k+u[0]*u[2]*4,p[1]/k+u[1]*u[2]*4]}
+  const T=usualTip(F);if(!T)return 4.7;const p=ap(LV.Hi,T),x=p[0]/k,y=p[1]/k,u=dartDir(x,y);if(!u)return 4.7;
+  const P=Math.max(2,Math.min(6.5,Math.hypot(F[0]-x,F[1]-y)/u[2])),f=(S.dartLen||[]).slice(-15);
+  return med([P,P,...f,...f,...(S.seenLen||[]).slice(-15)]);
+}
 /* ---------- darts whose barrel doesn't show ----------
    A dark barrel over a black segment changes nothing in the picture, so often only the flight is seen. The back of the
    flight is still a sure point, and a dart is about the same length every throw from the same spot. So when the shape
    is much shorter than a whole dart, look along the line from the flight towards the board for the barrel and point,
-   and failing that put the tip one usual dart-length from the back of the flight. The usual length is learned from
-   the tips you fix on the photo. */
-const dartLen=()=>{const a=(S.dartLen||[]).slice(-15).sort((x,y)=>x-y);return a.length>=3?a[a.length>>1]:4.7};
-const lenKnown=()=>(S.dartLen||[]).length>=3;
+   and failing that put the tip one usual dart-length from the back of the flight. See dartLen for the usual length. */
+const lenKnown=()=>(S.dartLen||[]).length+(S.seenLen||[]).length>=3;
 function rayTip(sh,g,ref){
-  const{pw,ph}=LV,L=sh.u[2],Rm=dartLen();if(!L||sh.edge||sh.ext>=.65*Rm*L||sh.ext<.3*L)return null;
+  const{pw,ph}=LV,L=sh.u[2],Rm=dartLen(sh.fe);if(!L||sh.edge||sh.ext>=.65*Rm*L||sh.ext<.3*L)return null;
   const sh0=meanShift(g,ref),T=Math.max(14,thr()*.7),fe=sh.fe,base=Math.atan2(-sh.u[1],-sh.u[0]);
   const D=(x,y)=>{const xi=x|0,yi=y|0;if(xi<0||yi<0||xi>=pw||yi>=ph)return 0;const i=yi*pw+xi;return Math.abs(g[i]-ref[i]-sh0)};
   let best=null;
   for(let a=-35;a<=35;a+=1.5){const th=base+a*Math.PI/180,dx=Math.cos(th),dy=Math.sin(th),nx=-dy,ny=dx,on=[];let sc=0;
     for(let s=.6*L;s<=(Rm*1.4)*L;s+=1){let m=0;for(const w of[-1,0,1]){const v=D(fe[0]+dx*s+nx*w,fe[1]+dy*s+ny*w);if(v>m)m=v}const o=m>T;on.push([s,o]);if(o&&s<=Rm*1.17*L)sc++}
-    if(!best||sc>best.sc)best={sc,dx,dy,on}}
+    if(!best||sc>best.sc)best={sc,dx,dy,on,a:Math.abs(a)}}
+  /* a flight at the very edge of the picture may be cut off, and a line well off the usual one is then not to be trusted */
+  if(Math.min(fe[0],fe[1],pw-fe[0],ph-fe[1])<.9*L&&best.a>15)return null;
   let last=null,gap=0;for(const[s,o]of best.on){if(o){last=s;gap=0}else if(last!=null&&++gap>1.3*L)break}
   /* until a few photo fixes have taught us how long the darts look from this spot, only trust a line actually seen */
   const seen=last!=null&&last>=.72*Rm*L&&last<=1.34*Rm*L;if(!seen&&!lenKnown())return null;
@@ -1938,7 +1975,7 @@ function pointTip(c,hiNow){
    board is dark, nothing can be told. Used instead of the usual tip only when it explains the picture much better. */
 function lineTip(c,now){
   const hp=LV.hiPrev;if(!hp||!now||hp.W!==now.W||!c.geo||!c.geo.u||!c.geo.u[2]||!c.t)return null;
-  const W=now.W,Hh=now.Hh,k=W/LV.pw,kv=W/LV.vw,u=c.geo.u,L=u[2]*k,Rm=dartLen(),fe=[c.geo.fe[0]*k,c.geo.fe[1]*k],T0=[c.t[0]*kv,c.t[1]*kv];
+  const W=now.W,Hh=now.Hh,k=W/LV.pw,kv=W/LV.vw,u=c.geo.u,L=u[2]*k,Rm=dartLen(c.geo.fe),fe=[c.geo.fe[0]*k,c.geo.fe[1]*k],T0=[c.t[0]*kv,c.t[1]*kv];
   if(!(L>8))return null;
   /* how much each spot changed, and how much a black dart would have changed it */
   const far=Rm*L*2.1,x0=Math.max(0,Math.floor(fe[0]-far)),y0=Math.max(0,Math.floor(fe[1]-far)),x1=Math.min(W-1,Math.ceil(fe[0]+far)),y1=Math.min(Hh-1,Math.ceil(fe[1]+far)),w=x1-x0+1,h=y1-y0+1;if(w<20||h<20)return null;
@@ -1962,8 +1999,8 @@ function lineTip(c,now){
         if(g>0&&m>2&&m<M-3)g-=.25*(K[j-3]+K[j+3]); /* wider than a barrel: a shadow or a flight */
         if(i*ds<L)g=0;cg[i+1]=cg[i]+g*ds/L;cn[i+1]=cn[i]+q*ds/L}
       const v=(m-mid)*hw,base=b0-.2*(a/14)**2-.1*Math.abs(v)/L;
-      for(let i=i0;i<N-1;i++){const q=Math.max(0,Math.floor(i-.6*L/ds)),e=Math.min(N,Math.floor(i+.7*L/ds)),f=Math.min(i+2,e);let z=(i*ds/L/Rm-1)/.12;if(ed&&z<0)z=0;
-        const sc=cg[q]+.35*(cg[i]-cg[q])-(cn[e]-cn[f])+base-.15*Math.min(z*z,4);
+      for(let i=i0;i<N-1;i++){const q=Math.max(0,Math.floor(i-.6*L/ds)),e=Math.min(N,Math.floor(i+.7*L/ds)),f=Math.min(i+2,e);let z=(i*ds/L/Rm-1)/.18;if(ed&&z<0)z=0;
+        const sc=cg[q]+.35*(cg[i]-cg[q])-(cn[e]-cn[f])+base-.15*Math.min(z*z,8);
         const nr=near<sc,bt=!best||sc>best.sc;if(!nr&&!bt)continue;
         const x=F[0]+dx*i*ds+nx*v,y=F[1]+dy*i*ds+ny*v;
         if(nr&&Math.hypot(x-T0[0],y-T0[1])<.35*L)near=sc;
@@ -2008,6 +2045,11 @@ function seePoint(t,c,at,k,kv){
     if(!best||m<best.m)best={m,t:[(X+.5)/kv,(Y+.5)/kv],n:P.length,lat}}
   return best;
 }
+/* nothing changed on light board here, nor for the last n mm towards the flight: no dart ends here */
+function bare(t,c,at,k,kv,n){
+  const mm=c.geo.u[2]*k/40,x=t[0]*kv,y=t[1]*kv;let ax=c.geo.fe[0]*k-x,ay=c.geo.fe[1]*k-y;const l=Math.hypot(ax,ay);if(l<30*mm)return false;ax/=l;ay/=l;let q=0,m=0;
+  for(let s=0;s<=n;s+=1)for(const w of[-1.6,0,1.6]){const[d,e]=at(x+ax*s*mm-ay*w*mm,y+ay*s*mm+ax*w*mm);m++;if(e>45&&d<.35*e)q++}return q>.8*m;
+}
 /* a point can't be on light board that hasn't changed: step back towards the flight to where it could be hidden */
 function stepBack(t,c,at,k,kv){
   const u=c.geo.u,mm=u[2]*k/40,F=[c.geo.fe[0]*k,c.geo.fe[1]*k];let x=t[0]*kv,y=t[1]*kv,ax=F[0]-x,ay=F[1]-y;const l=Math.hypot(ax,ay);if(l<30*mm)return t;ax/=l;ay/=l;
@@ -2021,22 +2063,37 @@ function endSeen(t,c,at,k,kv){
   let clear=0;for(let s=0;s<=70;s+=.5){const q=kind(s);if(q===1)return s>0&&clear>=6?[(x+ax*s*mm)/kv,(y+ay*s*mm)/kv]:t;if(q<0)clear++}
   return t;
 }
+/* how long this dart looks, if both ends are certain: the change runs up to the point and the light board past it is untouched */
+function lenSeen(t,c,at,k,kv){
+  const u=c.geo.u,mm=u[2]*k/40,x=t[0]*kv,y=t[1]*kv,dx=c.geo.fe[0]*k-x,dy=c.geo.fe[1]*k-y,l=Math.hypot(dx,dy),n=l/(u[2]*k);if(n<1.8||n>7)return 0;
+  const a=[dx/l,dy/l];if(a[0]*u[0]+a[1]*u[1]<.8||!clearPast(t,[...a,u[2]],at,kv,k))return 0;
+  let q=0;for(let s=1;s<=14;s+=1){let h=0;for(const w of[-1.6,0,1.6]){const[d,e]=at(x+a[0]*s*mm-a[1]*w*mm,y+a[1]*s*mm+a[0]*w*mm);if(e>45&&d>.5*e)h=1}q+=h}
+  return q>=5?+n.toFixed(2):0;
+}
+/* a dart can't jump over light board that hasn't changed: if there is such a gap between this point and the flight, the dart ends before it */
+function beforeGap(t,c,at,k,kv){
+  const mm=c.geo.u[2]*k/40,x=t[0]*kv,y=t[1]*kv;let ax=c.geo.fe[0]*k-x,ay=c.geo.fe[1]*k-y;const l=Math.hypot(ax,ay);if(l<50*mm)return t;ax/=l;ay/=l;
+  let run=0,end=-1;for(let s=0;s<=Math.min(60,l/mm-30);s+=1){let n=0;for(const w of[-3,-1.5,0,1.5,3]){const[d,e]=at(x+ax*s*mm-ay*w*mm,y+ay*s*mm+ax*w*mm);if(e>60&&d<0.2*e)n++}
+    if(n===5){if(++run>=8)end=s}else run=0}
+  return end<0?t:[(x+ax*(end+2)*mm)/kv,(y+ay*(end+2)*mm)/kv];
+}
 function bestTip(c,now){
   const hp=LV.hiPrev,u=c.geo&&c.geo.u;if(!hp||!now||hp.W!==now.W||!u||!u[2])return{t:c.t};
   const at=changeAt(now),k=now.W/LV.pw,kv=now.W/LV.vw,F=c.geo.fe,on=q=>Math.hypot(...ap(LV.Hf,q))<=R.do+20;
   /* the flight runs off the picture, or can't be seen: nothing can be told from the dart's length */
   const cut=c.geo.edge||Math.min(F[0],F[1],LV.pw-F[0],LV.ph-F[1])<u[2]*.35,fl=flightSeen(c,at,k);let t=c.t,how='';
-  if(fl&&!cut){const l=lineTip(c,now);if(l&&l.gain>.7&&!(l.gain>5&&clearPast(c.t,u,at,kv,k))&&on(l.t)){t=l.t;how='tip from pieces'}}
-  const p=seePoint(t,c,at,k,kv);if(p&&on(p.t))return{t:p.t,how:'point seen'};
-  const q=how?stepBack(t,c,at,k,kv):!fl?endSeen(t,c,at,k,kv):t;if(q!==t&&on(q))return{t:q,how:how||'end seen'};
-  return{t,how};
+  if(fl&&!cut){const l=lineTip(c,now);if(l&&(l.gain>.35||bare(c.t,c,at,k,kv,5))&&!(l.gain>5&&clearPast(c.t,u,at,kv,k))&&on(l.t)){t=l.t;how='tip from pieces'}}
+  {const z=beforeGap(t,c,at,k,kv);if(z!==t&&on(z)){t=z;how=how||'end seen'}}
+  const p=seePoint(t,c,at,k,kv);if(p&&on(p.t))return{t:p.t,how:'point seen',len:fl&&!cut?lenSeen(p.t,c,at,k,kv):0};
+  const q=how||fl?stepBack(t,c,at,k,kv):endSeen(t,c,at,k,kv);if(q!==t&&on(q)){t=q;how=how||'end seen'}
+  return{t,how,len:fl&&!cut?lenSeen(t,c,at,k,kv):0};
 }
 function liveConfirm(g,early){
   const c=LV.cand;LV.cand=null;if(!c)return;
   const pts=changed(g,c.ref,LV.dmask);let ov=0;for(const j of pts)if(c.set.has(j))ov++;
   if(ov<c.pts.length*.6){LV.rej=(LV.rej||0)+1;dbgSave('rejected','vanished',c,grabFull());if(!early)LV.ref=g;liveUI();return}
   const hiNow=grabHi();if(!c.ray)try{c.t0=c.t;c.t=pointTip(c,hiNow)}catch(e){}
-  try{const q=bestTip(c,hiNow);if(q.how){c.t0=c.t;c.t=q.t;c.how=q.how}}catch(e){}
+  try{const q=bestTip(c,hiNow);if(q.how){c.t0=c.t;c.t=q.t;c.how=q.how}if(q.len)S.seenLen=[...(S.seenLen||[]),q.len].slice(-15)}catch(e){}
   if(hiNow)LV.hiPrev=hiNow;
   const pos={x:c.t[0],y:c.t[1],blob:c.pts,set:c.set,pre:c.ref,dbgId:dbgSave('dart',c.how?c.how:c.ray?'tip from flight':'',c,grabFull())};
   if(c.geo&&pos.dbgId){LV.geo=LV.geo||{};LV.geo[pos.dbgId]={...c.geo,pw:LV.pw,vw:LV.vw}}
@@ -2624,7 +2681,7 @@ function calibAuto(quiet){
 }
 function calibDone(){
   const P=LV.calPts;if(P.length!==4||!solveH(P,CALB))return;
-  const old=S.cal;S.cal=P.map(([x,y])=>[x/LV.vw,y/LV.vh]);S.dartLen=[];persist();LV.state='needcal';livePrep();reLined(old);
+  const old=S.cal;S.cal=P.map(([x,y])=>[x/LV.vw,y/LV.vh]);S.dartLen=[];S.seenLen=[];persist();LV.state='needcal';livePrep();reLined(old);
 }
 /* the board was lined up again: darts already scored keep their place on the board, and a finished visit stays finished */
 function reLined(old){
@@ -2936,7 +2993,7 @@ function recStart(){
   mr.ondataavailable=e=>{if(e.data&&e.data.size){if(REC.seq===36)recDrop(sid);const id=sid*1000+REC.seq++;DB.tx('readwrite',s=>s.put({id,sid,kind:'chunk',blob:e.data}),'rec')}};
   mr.onstop=()=>{if(REC.sid===sid){recSaveEv();if(REC.mr===mr)REC.mr=null;setTimeout(recCount,500)}};
   try{mr.start(5000)}catch(e){REC.mr=null;return}
-  recEv('start',{vw:LV.vw,vh:LV.vh,cal:S.cal,ua:navigator.userAgent,game:S.g?S.g.type:null,board:S.cfg.board});
+  recEv('start',{oche:VERSION,vw:LV.vw,vh:LV.vh,cal:S.cal,ua:navigator.userAgent,game:S.g?S.g.type:null,board:S.cfg.board});
 }
 function recStop(){const mr=REC.mr;if(!mr)return;recEv('stop',{});recSaveEv();try{if(mr.state!=='inactive')mr.stop()}catch(e){}REC.mr=null}
 async function recAll(){return await DB.tx('readonly',s=>s.getAll(),'rec')||[]}
@@ -2950,7 +3007,7 @@ async function exportRec(prev){
   const t=new Date(sid),stamp=`${t.getFullYear()}${String(t.getMonth()+1).padStart(2,'0')}${String(t.getDate()).padStart(2,'0')}-${String(t.getHours()).padStart(2,'0')}${String(t.getMinutes()).padStart(2,'0')}`;
   const dl=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),20000)};
   /* the small log first: phones often block a second download, and the video is the one people notice missing */
-  dl(new Blob([JSON.stringify({app:'oche',kind:'camera-recording-log',version:1,ua:navigator.userAgent,started:sid,events:log?log.ev:[]})],{type:'application/json'}),`oche-camera-${stamp}-log.json`);
+  dl(new Blob([JSON.stringify({app:'oche',kind:'camera-recording-log',version:1,oche:VERSION,ua:navigator.userAgent,started:sid,events:log?log.ev:[]})],{type:'application/json'}),`oche-camera-${stamp}-log.json`);
   setTimeout(()=>dl(new Blob(parts.map(r=>r.blob),{type}),`oche-camera-${stamp}.${ext}`),1200);
   toast('Saving 2 files: the video and its -log.json. If Chrome asks, allow multiple downloads');render();
 }
@@ -2973,7 +3030,7 @@ async function exportDbg(){
   const all=await DBG.all();if(!all||!all.length){toast('No test data yet');render();return}
   const b64=b=>b?new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)}):null;
   const out=[];for(const s of all)out.push({...s,before:await b64(s.before),after:await b64(s.after)});
-  const blob=new Blob([JSON.stringify({app:'oche',kind:'camera-test-data',version:1,ua:navigator.userAgent,items:out})],{type:'application/json'});
+  const blob=new Blob([JSON.stringify({app:'oche',kind:'camera-test-data',version:1,oche:VERSION,ua:navigator.userAgent,items:out})],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
   const t=new Date();a.download=`oche-testdata-${t.getFullYear()}${String(t.getMonth()+1).padStart(2,'0')}${String(t.getDate()).padStart(2,'0')}-${String(t.getHours()).padStart(2,'0')}${String(t.getMinutes()).padStart(2,'0')}.json`;
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
@@ -3091,6 +3148,7 @@ const A={
   dbg:v=>{S.cfg.dbg=v==='true';dbgCount()},
   rec:v=>{S.cfg.rec=v==='true';if(!S.cfg.rec)recStop();recCount()},
   exportRec:()=>{exportRec()},exportRecPrev:()=>{exportRec(true)},
+  getVersion:()=>{persist();location.reload()},
   clrRec:()=>{recDrop(-1).then(()=>{toast('Recording deleted');recCount()})},
   exportDbg:()=>{exportDbg()},
   clrDbg:()=>{DBG.clear().then(dbgCount)},
@@ -3218,6 +3276,7 @@ const INFO=()=>{
   rec:{n:'Record the camera',d:'For helping to improve the camera. You don’t need it for playing.',v:onoff('Films the board whenever the live camera is open. It uses about 10 MB a minute.','Nothing is filmed.')},
   exportRec:{n:'Export recording',d:'Saves the latest video and its log as files to send to the developer.'},
   exportRecPrev:{n:'Export the one before',d:'Saves the recording made before the latest one.'},
+  getVersion:{n:'Update now',d:'Loads the newest version of Oche. Your settings, stats and saved recordings stay as they are.'},
   clrRec:{n:'Delete recording',d:'Deletes the saved video from this device straight away and frees up space.'},
   accReset:{n:'Reset accuracy',d:'Sets the count of how many darts the camera got right back to zero. Your own stats aren’t touched.'},
   acc:{n:'Camera accuracy',d:'How many darts the live camera scored correctly, based on the corrections you make.'},
@@ -3424,7 +3483,7 @@ const start=d=>{
   if((S.scr==='end'||S.scr==='game')&&!S.g)S.scr='setup';
   if(S.scr==='hist'||S.scr==='sess'||S.scr==='join')S.scr='setup';
   if(S.g){setRO({fat:S.g.fat,fav:S.cfg.fav});if(S.g.vn==null)S.g.vn=1}
-  uiScale();render();countShots();dbgCount();recCount();
+  uiScale();render();countShots();dbgCount();recCount();checkVersion();
 };
 hot?.ready?hot.ready(start):start(hot?.data??{});
 }
