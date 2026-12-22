@@ -216,6 +216,10 @@ h3.sub{font-size:15px;color:var(--mut);margin:16px 0 8px}
 .back{background:none;color:var(--red);padding:0;font-size:20px;min-height:36px}
 .lt td,.lt th,.vt td,.vt th{text-align:center}.lt small{color:var(--mut);font-weight:400}
 .vt td.tn{color:var(--grn);font-weight:600}.vt td.z{color:var(--mut)}
+/* hold for info */
+button,select,.sec h3,.row2>span,.dopt>span,.dh{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#info{z-index:20}#info .box{max-height:calc(var(--vh,1vh)*88);overflow:auto}#info p{margin:0 0 10px}#info .infos{margin:0 0 2px}#info h2{margin-bottom:8px}#info .infod{color:var(--mut);font-size:15px}
+.tip{margin:0 0 10px;text-align:center}
 details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 </style>
 <div id="live" hidden></div>
@@ -821,6 +825,7 @@ function vPlay(){
   else if(t==='gotcha')o+=sec('Rules',`<p class="note">Race to exactly 301. Land exactly on an opponent’s score and they go back to 0. Going over is a bust.</p>`);
   const legsLbl=c.fmt==='best'?`Best of ${c.legs}`:`First to ${c.legs}`;
   return `${live?`<div class="resrow"><button class="big" data-a="resume" style="background:var(--grn)">Resume current match</button><button class="alt" data-a="cancelg">Cancel match</button></div>`:''}
+  <p class="note tip">Hold any option to see what it means.</p>
   <div class="presets">${PRESETS.map(([n],i)=>`<button data-a="preset" data-v="${i}">${n}</button>`).join('')}</div>
   ${sec('Game',`<div class="seg wrap">${GLIST.map(([k,l])=>`<button data-a="type" data-v="${k}" class="${t===k?'sel':''}">${k==='x01'?'X01':l}</button>`).join('')}</div>`)}
   ${sec('Players',c.names.map((n,i)=>`<div class="row"><input id="name${i}" data-i="${i}" value="${esc(n)}" maxlength="20" aria-label="Player ${i+1} name">${t==='x01'&&c.hcap&&!c.teams?`<select data-ps="${i}" aria-label="Start score">${[101,201,301,401,501,601,701,801,901,1001].map(v=>`<option ${(c.pstart[i]||c.start)===v?'selected':''}>${v}</option>`).join('')}</select>`:''}${c.names.length>1?`<button data-a="rmp" data-v="${i}" aria-label="Remove player" style="width:48px">✕</button>`:''}</div>`).join('')+
@@ -844,6 +849,7 @@ function vPractice(){
     ${d.opts.map(([k,l,opts])=>`<div class="dopt"><span>${l}</span><div class="seg">${opts.map(([v,t])=>`<button data-a="po" data-v="${id}|${k}|${v}" class="${String(o[k])===String(v)?'sel':''}">${t}</button>`).join('')}</div></div>`).join('')}
     <div class="dgo"><button class="ok" data-a="drill" data-v="${id}">Start</button><button class="ok cam" data-a="drillcam" data-v="${id}">Start with camera</button></div></div>`};
   return `${live?`<div class="resrow"><button class="big" data-a="resume" style="background:var(--grn)">Resume practice</button><button class="alt" data-a="cancelg">Cancel practice</button></div>`:''}
+  <p class="note tip">Hold any option to see what it means.</p>
   <div class="drill guide"><div class="dh"><b>Guided 30-minute session</b></div><p class="note">${GUIDE.map(s=>`${s.why}: ${DR[s.d].name}`).join(' → ')}. A break reminder comes at 25 minutes.</p><div class="dgo"><button class="ok" data-a="guide">Start</button><button class="ok cam" data-a="guidecam">Start with camera</button></div></div>
   <p class="note">Turn on the caller in Settings and the phone will speak each target or number. Start with camera scores your darts for you, or tap Live camera at any point during a drill.</p>
   <div class="drills">${PRL.map(card).join('')}</div>`;
@@ -921,6 +927,7 @@ function vSettings(){
   const c=S.cfg,v=c.voice;
   const tg=(k,l)=>`<button data-a="vt" data-v="${k}" class="${v[k]!==false?'sel':''}">${l}</button>`;
   return `<h2>Settings</h2>
+  <p class="note tip">Hold any option to see what it means.</p>
   ${sec('Caller voice',seg('von',v.on,[[true,'On'],[false,'Off']])+(v.on?`<p class="note" style="margin:8px 0">Choose what the caller says:</p><div class="seg wrap">${tg('gameon','“Game on”')}${tg('scores','Scores')}${tg('max','“One hundred and eighty!”')}${tg('require','“You require…”')}${tg('gameshot','“Game shot”')}${tg('calls','Practice targets')}</div>
     <div class="row2"><span>Speed</span>${seg('vrate',v.rate,[[0.9,'Slow'],[1,'Normal'],[1.15,'Fast']])}</div><button class="alt" data-a="vtest">Test the caller</button>`:'<p class="note">Uses your phone’s own voice. The 180 call is the same volume as everything else.</p>'))}
   ${sec('Screen',`<p class="note" style="margin:0 0 6px">Size of everything on screen (Oche already fits it to your phone or tablet):</p>${seg('uiz',c.uiz||1,[[.85,'Smaller'],[1,'Auto'],[1.15,'Larger'],[1.3,'Largest']])}<div class="seg" style="margin-top:10px"><button data-a="landscape">Landscape (full screen)</button><button data-a="portrait">Portrait</button></div><p class="note" style="margin-top:8px">Oche also fits the screen if you just turn the phone sideways (with auto-rotate on).</p>`)}
@@ -3026,6 +3033,224 @@ document.addEventListener('keydown',e=>{
   if(/^\d$/.test(e.key))A.k(e.key);else if(e.key==='Backspace')A.del();else if(e.key==='Enter')A.ok();else return;
   e.preventDefault();render();
 });
+
+/* ---------- hold for info ----------
+   Hold (or right-click) any option and a pop-up says what it means. INFO is keyed by the button's data-a (or data-l on the
+   live camera): n = name of the setting, d = what the setting does, v = what each choice means (by data-v).
+   Holding a heading explains every setting under it. New options need an entry here. Texts are functions of the UK/US words. */
+const INFO=()=>{
+  const tr=W('T').toLowerCase(),vis=W('visit'),us=S.cfg.words==='us';
+  const onoff=(a,b)=>({true:a,false:b});
+  return{
+  /* play */
+  preset:{n:'Quick set-up',d:'Fills in all the options below for a common type of game. You can still change anything before you start.',v:{
+    0:'The usual pub game. Each player starts on 501 and counts down to exactly 0, and the last dart must land in a double (the thin outer ring). Best of 3 legs.',
+    1:'Two teams of two, each team starting on 701 and counting down to 0, finishing on a double. Best of 3 legs.',
+    2:'Hit the numbers 15 to 20 and the bull three times each to close them. Best of 3 legs.',
+    3:'The common American version of 501. Any dart can finish the leg, and the whole bull is worth 50. Best of 3 legs.',
+    4:'A short game. Start on 301 and finish on a double. One leg wins.'}},
+  type:{n:'Game',d:'Which game you’re going to play. The options below change to match.',v:{
+    x01:'The classic game. Everyone starts on the same score (usually 501), takes off what they throw, and the first to reach exactly 0 wins.',
+    cricket:'Hit 15, 16, 17, 18, 19, 20 and the bull three times each to close them. Once you’ve closed a number, more hits on it score points until everyone else has closed it too.',
+    atc:'Hit 1, then 2, then 3, and so on up to 20. First to the end wins. Good for beginners.',
+    shanghai:`Round 1 is played on number 1, round 2 on number 2, and so on. Only the round’s number scores. Hit its single, double and ${tr} in one ${vis} and you win on the spot.`,
+    killer:'Everyone gets their own number and a few lives. Hit your own double to become a killer, then hit other players’ doubles to take their lives. Last one left wins. Best with three or more.',
+    halve:'Each round has a target. Hit it to add to your score. Miss it with all three darts and your score is cut in half. Highest score wins.',
+    bermuda:'Like Halve-It with a longer list of targets. Miss a target with all three darts and your score is cut in half.',
+    countup:'Just score as much as you can in a set number of rounds. Highest total wins. The simplest game to start with.',
+    gotcha:'Count up from 0 to exactly 301. Land on the same score as another player and they go back to 0.'}},
+  players:{n:'Players',d:'Tap a name to change it. Stats are kept under each name, so use the same spelling every time.'},
+  addp:{n:'Add player',d:'Adds another person to the game. X01 and Cricket take up to 6 players, the other games up to 8.'},
+  rmp:{n:'Remove player',d:'Takes this person out of the game. Their saved stats are kept.'},
+  teams:{n:'Play in pairs',d:'Plays as teams of two who share one score and take turns to throw. It needs an even number of players, at least four.'},
+  hcap:{n:'Handicap starts',d:'Lets each player start on a different score, so a weaker player can start closer to 0 and have a fair chance. It doesn’t apply when playing in pairs.'},
+  ps:{n:'Start score for this player',d:'The score this player counts down from. A lower number is a head start.'},
+  start:{n:'Start score',d:'The score everyone counts down from. The first to reach exactly 0 wins the leg.',v:{301:'A short leg, good for a quick game.',501:'The standard, used in pubs and on TV.',701:'A longer leg, often used for pairs.',1001:'A very long leg, usually for teams.'}},
+  inMode:{n:'Start (in)',d:'What you must hit before your score starts to count down.',v:{straight:'Every dart counts from the first throw. This is the usual way.',double:'Nothing counts until you hit a double (the thin outer ring) or the inner bull.',master:`Nothing counts until you hit a double, a ${tr} (the thin middle ring) or the inner bull.`}},
+  out:{n:'Finish (out)',d:'What your last dart must hit to win the leg. It also has to bring your score to exactly 0. Go past 0, or finish on the wrong thing, and that turn doesn’t count. That’s called a bust.',v:{double:'The last dart must land in a double (the thin outer ring) or the inner bull. This is the usual rule.',master:`The last dart can be a double, a ${tr} (the thin middle ring) or the inner bull. A little easier.`,straight:'Any dart that brings you to exactly 0 wins. The easiest, and good for beginners.'}},
+  fat:{n:'Bull',d:'The bull is the centre of the board. It has a small inner circle and a ring around it.',v:{false:'The outer ring is worth 25 and the inner circle 50. This is the usual rule.',true:'The outer ring and the inner circle are both worth 50. Common on American soft-tip machines.'}},
+  mode:{n:'Scoring',d:'How you type scores in. The live camera works with both.',v:{total:`Add up your three darts yourself and type in one total for the ${vis}. Quickest if you’re happy adding up.`,dart:'Tap where each dart landed and Oche adds it up for you. This also gives more detailed stats.'}},
+  cvar:{n:'Cricket type',d:'Which version of Cricket to play. In all of them you hit each number three times to close it.',v:{standard:'Extra hits on a number you’ve closed score points for you, until everyone else has closed it. Close everything and have the most points to win.',cut:'Extra hits give points to players who haven’t closed that number, and points are bad. Lowest score wins.',noscore:'No points at all. The first to close every number wins.',tactics:'The same as Standard, with more numbers to close: 10 to 20 and the bull. Takes longer.'}},
+  crounds:{n:'Round limit',d:'Stops a leg going on too long. When the limit is reached, whoever is ahead on points wins it. If points are level, it’s whoever has more hits on the numbers.',v:{0:'No limit. Play until someone wins.',15:'The leg ends after everyone has had 15 turns.',20:'The leg ends after everyone has had 20 turns.'}},
+  atcBull:{n:'Where it ends',d:'What the last target is.',v:{true:'After 20 you also have to hit the bull (the centre of the board) to win.',false:'Hit 20 and you’ve won.'}},
+  atcFast:{n:'Speed',d:'How far one good dart moves you along.',v:{false:'Every hit moves you on by one number.',true:`A hit in the double ring (thin outer ring) moves you on 2 numbers, and in the ${tr} ring (thin middle ring) 3 numbers. A quicker game.`}},
+  shR:{n:'Rounds',d:'How many numbers you play. Each round is one number, starting at 1.',v:{7:'Play numbers 1 to 7. The usual short game.',20:'Play every number from 1 to 20. A long game.'}},
+  kLives:{n:'Lives',d:'How many lives each player starts with. Lose them all and you’re out.',v:{3:'The usual number.',5:'A longer game.'}},
+  kHits:{n:'Becoming a killer',d:'How many times you must hit your own double before you can take other players’ lives.',v:{1:'One hit on your own double and you’re a killer.',3:'You need three hits first. A slower start.'}},
+  kSelf:{n:'Hitting your own double',d:'What happens if you hit your own double again once you’re a killer.',v:onoff('You lose one of your own lives, so be careful.','Nothing happens.')},
+  hRound:{n:'Odd scores',d:'What to do when an odd score is halved and leaves half a point.',v:{down:'Half of 25 becomes 12.',up:'Half of 25 becomes 13.'}},
+  cuR:{n:'Rounds',d:'How many turns each player gets, with three darts a turn.',v:{8:'8 turns, 24 darts each.',10:'10 turns, 30 darts each.'}},
+  fmt:{n:'First to or best of',d:'Two ways to say how long the match is. A leg is one game. A set is a group of legs.',v:{first:'The first player to win this many wins the match. First to 3 means you need to win 3.',best:'The most that could be played. Best of 5 means the first to win 3, as nobody can catch up after that.'}},
+  legs:{n:'Legs',d:'A leg is one game, for example 501 down to 0. This is how many legs decide the match, or each set if you’re playing sets.'},
+  sets:{n:'Sets',d:'A set is a group of legs, as in tennis. Win enough legs to win a set, and enough sets to win the match. Leave it off for a normal game.'},
+  first:{n:'Who throws first',d:'How to choose who starts the match. Going first is a real advantage.',v:{bull:'Each player throws one dart at the bull (the centre). Whoever is closest starts, and Oche asks you who won.',random:'Oche picks someone for you.',choose:'The player at the top of the list starts.'}},
+  rot:{n:'Next leg',d:'Who starts each leg after the first one.',v:{alt:'Players take turns to start. The usual, fair way.',mugs:'After you win a leg, the next player starts the one after. With two players, that’s the loser.',winner:'Whoever won the last leg starts the next one.'}},
+  go:{n:'Game on',d:'Starts the match with the options above.'},
+  join:{n:'Join a game',d:'Links this phone to a game on a friend’s phone, using the 6-digit code on their screen. You see live scores, share the stats, and can add your camera.'},
+  resume:{n:'Resume',d:'Goes back to the game you haven’t finished.'},
+  cancelg:{n:'Cancel',d:'Stops the current game without saving it to anyone’s stats. Oche asks you to confirm first.'},
+  jm:{n:'How to join',d:'What this phone does while it’s linked.',v:{stats:'This phone shows the live score and saves the match to its own stats.',cam:'As well as the stats, this phone’s camera watches the board from a second angle, which helps get scores right.'}},
+  /* game screen */
+  live:{n:'Live camera',d:'The phone watches the board and scores each dart by itself. Set the phone up so it can see the whole board.'},
+  photo:{n:'Score from photo',d:'Take one photo of the board after you throw, then tap where each dart is. Oche works out the score.'},
+  camfix:{n:'Fix last photo',d:'Opens the last picture again so you can move a dart that was scored wrongly.'},
+  hostlink:{n:'Link a phone',d:'Shows a code so a friend’s phone can join. They see the score live, get the stats, and can add a second camera.'},
+  md:{n:'Darts used',d:`How many darts you threw in the ${vis} that finished the leg. It keeps your average right.`},
+  mb:{n:'Darts at a double',d:'How many of those darts were aimed at a finishing double. It’s used to work out how often you finish when you have the chance.'},
+  dbl:{n:'Darts at a double',d:'How many of those darts were aimed at a double to finish the leg. It’s used to work out how often you finish when you have the chance. If none were, choose 0.'},
+  bullw:{n:'Who starts',d:'Tap whoever’s dart was closest to the bull (the centre), or let Oche pick someone.'},
+  statF:{n:'Sessions shown',d:'Choose which kind of games and practice the list below shows. Nothing is deleted.'},
+  statP:{n:'Player',d:'Shows the stats for this player.'},
+  clr:{n:'Clear all sessions',d:'Deletes every saved match and the stats that come from them, for all players. Oche asks you to confirm first. It can’t be undone.'},
+  /* practice */
+  drill:{n:'Start',d:'Starts this practice. You tap in where your darts land.'},
+  drillcam:{n:'Start with camera',d:'Starts this practice with the live camera scoring your darts for you.'},
+  guide:{n:'Guided session',d:'About 30 minutes of practice, one exercise after another: a warm-up, scoring, doubles, then finishing. You tap in where your darts land.'},
+  guidecam:{n:'Guided session with camera',d:'About 30 minutes of practice, one exercise after another, with the live camera scoring your darts for you.'},
+  /* settings */
+  von:{n:'Caller voice',d:'The phone reads scores and targets out loud, like the announcer at a darts match.',v:onoff('The phone speaks. You can choose what it says below.','The phone stays silent.')},
+  vt:{n:'What the caller says',d:'Red means it’s on. Tap to turn just this one on or off.',v:{gameon:'Says “Game on” when a match starts.',scores:`Reads out the score after each ${vis}.`,max:'Calls out 180, the highest score you can get with three darts.',require:'When you’re close enough to finish the leg, says how many you need, such as “you require forty”.',gameshot:'Says “Game shot” when someone wins a leg or the match.',calls:'In practice, reads out what to aim at. Some exercises are much easier to follow with this on.'}},
+  vrate:{n:'Speed',d:'How fast the caller talks.',v:{0.9:'A little slower than normal.',1:'Normal talking speed.',1.15:'A little quicker than normal.'}},
+  vtest:{n:'Test the caller',d:'Plays a few example calls so you can check the volume and speed.'},
+  uiz:{n:'Size',d:'How big the text and buttons are.',v:{0.85:'Smaller than normal, so more fits on the screen.',1:'Oche picks the best size for your phone or tablet.',1.15:'A bit bigger than normal.',1.3:'The biggest size, easiest to read from a distance.'}},
+  landscape:{n:'Landscape',d:'Fills the whole screen and turns it sideways. Handy with the phone on a stand.'},
+  portrait:{n:'Portrait',d:'Leaves full screen and lets the phone go back to upright.'},
+  words:{n:'Words',d:'Which darts words Oche uses. It doesn’t change any rules.',v:{uk:'British words: treble (the thin middle ring), visit (your turn of three darts) and bull-up (throwing at the centre to see who starts).',us:'American words: triple (the thin middle ring), round (your turn of three darts) and cork (throwing at the centre to see who starts).'}},
+  hints:{n:'Checkout help',d:'A checkout is finishing the leg. When your score is low enough to finish this turn, Oche can show which numbers to aim at.',v:onoff('Shows the darts to throw, such as T20 then D20.','Hides the help, and the caller won’t say what you need. Many leagues don’t allow help during a match.')},
+  fav:{n:'Favourite double',d:'The double (thin outer ring) you like to finish on. Oche suggests ways to finish that end on it when it can. D16 means double 16.'},
+  askDbl:{n:'Ask darts at double',d:`When you type in a total for each ${vis}, Oche can’t tell which darts were aimed at a double to finish. It needs that to work out your checkout %, which is how often you finish when you have the chance.`,v:onoff('Oche asks you when you’re close to finishing.','Oche doesn’t ask, so play is quicker but your checkout % is less exact.')},
+  bounce:{n:'Bounce-outs',d:'A bounce-out is a dart that hits the board and falls straight off. It scores 0. This is only for the live camera.',v:onoff('The camera tries to spot them and counts a miss. Hands and shadows can fool it.','The camera ignores them. Tap “Missed the board” when it happens.')},
+  board:{n:'Board',d:'The kind of darts and board you use. It decides whether a dart that falls out still counts.',v:{steel:'Darts with metal points and a bristle board, as in most pubs. A dart that falls out before you pull it scores 0.',soft:'Darts with plastic points and an electronic board. A dart that falls out still counts.'}},
+  savePhotos:{n:'Save photos',d:'Keeps pictures of your board on this device, which can be used to make the camera better. Nothing is sent unless you export the photos and share them yourself.',v:onoff('Keeps every photo you correct, and about 1 in 5 of the others.','No photos are kept.')},
+  clrcam:{n:'Clear photos',d:'Deletes all the saved board photos from this device. Oche asks you to confirm first.'},
+  exportShots:{n:'Export photos',d:'Saves the board photos as one file, so you can send it to the developer.'},
+  forgetcal:{n:'Forget board position',d:'Clears where the camera thinks your board is. Use it if you’ve moved the board or the phone and scores are wrong. You line it up again next time.'},
+  dbg:{n:'Collect test data',d:'For helping to improve the camera. You don’t need it for playing.',v:onoff('Saves before and after pictures of each dart, and any corrections you make. It uses some storage.','Nothing is collected.')},
+  exportDbg:{n:'Export test data',d:'Saves the collected pictures and corrections as one file to send to the developer.'},
+  clrDbg:{n:'Clear test data',d:'Deletes the collected test data from this device straight away.'},
+  rec:{n:'Record the camera',d:'For helping to improve the camera. You don’t need it for playing.',v:onoff('Films the board whenever the live camera is open. It uses about 10 MB a minute.','Nothing is filmed.')},
+  exportRec:{n:'Export recording',d:'Saves the latest video and its log as files to send to the developer.'},
+  exportRecPrev:{n:'Export the one before',d:'Saves the recording made before the latest one.'},
+  clrRec:{n:'Delete recording',d:'Deletes the saved video from this device straight away and frees up space.'},
+  accReset:{n:'Reset accuracy',d:'Sets the count of how many darts the camera got right back to zero. Your own stats aren’t touched.'},
+  acc:{n:'Camera accuracy',d:'How many darts the live camera scored correctly, based on the corrections you make.'},
+  /* live camera */
+  'l:cal':{n:'Line up board',d:'Shows Oche exactly where your board is in the picture. Do this again if you move the phone or the scores look wrong.'},
+  'l:calok':{n:'Board lines up',d:'Tap this when the green lines sit on the wires of your board and the numbers match.'},
+  'l:calrot':{n:'Rotate',d:'Turns the lines round by one number. Use it if the yellow 20 isn’t on your board’s 20.'},
+  'l:calauto':{n:'Find board automatically',d:'Oche looks for the board in the picture and puts the lines on it for you.'},
+  'l:calreset':{n:'Start again',d:'Clears the points so you can place them again.'},
+  'l:calcancel':{n:'Cancel',d:'Goes back without changing where the board is.'},
+  'l:flip':{n:'Front or back camera',d:'Switches between the phone’s two cameras. The back one usually has the better picture.'},
+  'l:zoom':{n:'Zoom',d:'Makes the board bigger or smaller in the picture. The whole board should be in view and fill most of it.'},
+  'l:fix':{n:'Fix on photo',d:'Opens a picture of the board so you can move a dart to where it really landed.'},
+  'l:ghost':{n:'Not thrown',d:'Takes off a dart the camera counted that you never threw.'},
+  'l:add':{n:'Camera missed a dart',d:'Use this if a dart is in the board but wasn’t scored. It takes a photo and you tap where the point went in.'},
+  'l:miss':{n:'Missed the board',d:'Counts a dart that missed the board or bounced off. It scores 0.'},
+  'l:clear':{n:'Board’s clear',d:'Tells Oche you’ve pulled all your darts out, if it hasn’t noticed by itself.'},
+  'l:link':{n:'Link a second phone',d:'Adds another phone’s camera, watching from a different angle. It helps get scores right.'},
+  'l:unlink':{n:'Unlink phone',d:'Disconnects the other phone. This phone carries on scoring.'},
+  'l:close':{n:'Close camera',d:'Turns the camera off. Your game isn’t lost.'}
+}};
+/* practice: what each drill is, and what each of its options does */
+const DINFO=()=>{
+  const tr=W('T').toLowerCase(),vis=W('visit');
+  const n=(f,L)=>Object.fromEntries(L.map(x=>[x,f(x)]));
+  return{
+  call3:{d:'Oche gives you three targets and you throw one dart at each, in order. It trains you to switch aim. Turn on the caller voice to hear them.',o:{
+    pool:['The part of the board you’ll be asked to hit.',{doubles:'The thin outer ring, worth twice the number. This is what you finish a leg on.',trebles:`The thin middle ring (${tr}s), worth three times the number. This is where big scores come from.`,mixed:`A mix of doubles, ${tr}s and the bull.`,bull:'Only the centre of the board: the inner bull and the ring around it.'}],
+    v:[`How many turns you have. A ${vis} is one turn of three darts.`,n(x=>`${x} turns, ${x*3} darts in all.`,[5,10,20])]}},
+  rco:{d:'Oche gives you a number and you try to bring it to exactly 0, with the last dart in a double (the thin outer ring). It’s practice for finishing a leg.',o:{
+    mode:['How big the numbers are. Bigger ones are harder to finish.',{adaptive:'Starts easy. Goes up when you finish a number and down when you don’t.','2-40':'Easy. One good dart can finish many of these.','41-80':'Medium. Usually two darts.','81-120':'Hard. Usually two or three darts.','121-170':'Very hard. Three good darts. 170 is the highest finish there is.'}],
+    lim:['How many darts you get to finish each number.',{3:'One turn. The hardest.',6:'Two turns.',9:'Three turns. The easiest.'}],
+    att:['How many different numbers you’ll be given before the practice ends.',n(x=>`${x} numbers to finish.`,[5,10,20])]}},
+  beat:{d:`Score more than the target with your three darts. Beat it and it goes up by 10. Miss and it drops by 10.`,o:{
+    v:[`How many turns you have. A ${vis} is one turn of three darts.`,n(x=>`${x} turns, ${x*3} darts in all.`,[10,20,30])],
+    s:['The first score you have to beat. Pick something close to what you normally score with three darts.',{41:'Good for beginners.',60:'Good for regular players.',81:'For strong players.',100:'For very strong players.'}]}},
+  bobs27:{d:'A well-known test of doubles (the thin outer ring). You start with 27 points and throw three darts at double 1, then double 2, and so on, then the bull. Each hit adds that double’s value. Miss with all three and you lose it.',o:{
+    hard:['What happens if your points fall below 0.',{false:'You carry on to the end, even below 0.',true:'The game stops as soon as you’re below 0.'}]}},
+  c121:{d:'Start on 121 and bring it to exactly 0, with the last dart in a double (the thin outer ring). Do it and you move up to 122, then 123. Your best is the highest you finish.',o:{
+    lim:['How many darts you get for each go.',{6:'Two turns. Hard.',9:'Three turns. The usual rule.',12:'Four turns. Easier.'}],
+    safe:['Where you go when you run out of darts.',{start:'You go back to 121 every time. Harder.',last:'You go back to the highest number you’ve finished so far. Easier.'}],
+    att:['How many goes you get before the practice ends.',n(x=>`${x} goes.`,[10,20])]}},
+  atc:{d:'Hit 1, then 2, and so on up to 20. It teaches you where every number is. The fewer darts you use, the better.',o:{
+    bull:['Whether you also have to hit the bull (the centre) at the end.',{true:'After 20, hit the bull to finish.',false:'You’re done when you hit 20.'}]}},
+  singles:{d:`Three darts at each number from 1 to 20, then the bull. You get 1 point for the number, 2 for its double (thin outer ring) and 3 for its ${tr} (thin middle ring).`,o:{}},
+  doubles:{d:'Throw at every double (the thin outer ring), then the bull. Oche keeps track of which doubles you hit most, and shows them in Stats.',o:{
+    order:['Which double comes next.',{order:'Double 1, double 2, and so on up to 20, then the bull.',random:'All of them in a mixed-up order, closer to a real game.'}],
+    k:['How many darts you throw at each double before moving on.',{1:'One dart at each. Quick, and tests your first dart.',3:'Three darts at each. More practice on every double.'}]}},
+  score:{d:'Throw at one target and see your average score for three darts. Good for tracking whether you’re getting better.',o:{
+    t:['What to aim at.',{T20:`The ${tr} 20 (thin middle ring at the top). Worth 60, the most one dart can score.`,T19:`The ${tr} 19 (thin middle ring, bottom left). Worth 57, a good second choice.`,Bull:'The centre of the board. The inner circle is worth 50 and the ring around it 25.'}],
+    n:['How many darts to throw in total.',n(x=>`${x} darts, which is ${x/3} turns.`,[30,60,99])]}},
+  jdc:{d:`A test used by the Junior Darts Corporation. First, three darts at each number from 10 to 15. Then one dart at every double and the bull. Then three darts at each number from 15 to 20. Hit a number’s single, double and ${tr} in one turn for 100 extra points.`,o:{}}
+}};
+const plain=b=>(b.tagName==='SELECT'?'':b.textContent).trim();
+/* what a button, menu or name box means: {t: what was held, s: its setting, b: this choice, d: the setting} */
+function infoFor(el){
+  const I=INFO();let k=el.dataset.l!=null?'l:'+el.dataset.l:el.dataset.a,v=el.dataset.v;
+  if(el.hasAttribute('data-fav'))k='fav';else if(el.dataset.ps!=null)k='ps';
+  if(k==='po'){const[id,o,x]=v.split('|'),D=DINFO()[id],q=D&&D.o[o],l=DR[id].opts.find(y=>y[0]===o);return q&&q[1][x]?{t:plain(el),s:l[1],b:q[1][x],d:q[0]}:null}
+  if((k==='drill'||k==='drillcam')&&DINFO()[v])return{t:DR[v].name,s:I[k].n,b:DINFO()[v].d,d:I[k].d};
+  const e=k&&I[k];if(!e)return null;
+  const b=e.v&&e.v[v];
+  return b?{t:plain(el),s:e.n,b,d:e.d}:{t:e.n,d:e.d};
+}
+/* a heading or label: every setting it covers, up to the next heading */
+function infoHead(h){
+  if(h.matches('.dh')){const b=h.parentElement.querySelector('[data-a="drill"],[data-a="guide"]');if(!b)return null;const i=infoFor(b);return i&&{t:plain(h.querySelector('b')),d:i.b||i.d}}
+  const L=[],seen=new Set();let acc=/^Camera accuracy/.test(h.textContent);
+  for(let n=h.nextElementSibling;n&&n.tagName!=='H3';n=n.nextElementSibling)
+    for(const b of[...(n.matches('[data-a],select')?[n]:[]),...n.querySelectorAll('[data-a],select')]){
+      const k=b.dataset.a==='po'?b.dataset.v.split('|')[1]:b.dataset.a||'fav';if(seen.has(k))continue;seen.add(k);
+      const i=infoFor(b);if(i)L.push([i.s||i.t,i.d])}
+  const t=plain(h),I=INFO();
+  if(t==='Players')L.unshift([I.players.n,I.players.d]);
+  if(acc)L.unshift([I.acc.n,I.acc.d]);
+  return L.length===1?{t,d:L[0][1]}:L.length?{t,L}:null;
+}
+const HOLD={t:0,x:0,y:0,swallow:false,back:null};
+const holdSel='[data-a],[data-l],select[data-fav],select[data-ps]',headSel='.sec h3,.row2>span,.dopt>span,.drill .dh';
+function holdInfo(t){
+  if(!t||!t.closest||t.closest('#info')||t.closest('input'))return null;
+  const b=t.closest(holdSel);if(b)return infoFor(b);
+  const h=t.closest(headSel);return h?infoHead(h):null;
+}
+function infoShow(i){
+  infoHide();const o=document.createElement('div');o.id='info';o.className='ov';
+  o.innerHTML=`<div class="box" role="dialog" aria-modal="true" aria-labelledby="infot">${i.s&&i.s!==i.t?`<p class="note infos">${esc(i.s)}</p>`:''}<h2 id="infot">${esc(i.t)}</h2>
+    ${i.b?`<p>${esc(i.b)}</p>`:''}${i.d?`<p class="${i.b?'infod':''}">${esc(i.d)}</p>`:''}${(i.L||[]).map(([n,d])=>`<p><b>${esc(n)}</b><br>${esc(d)}</p>`).join('')}<button class="alt" id="infox">Got it</button></div>`;
+  HOLD.back=document.activeElement;document.body.appendChild(o);document.getElementById('infox').focus({preventScroll:true});
+  try{navigator.vibrate&&navigator.vibrate(15)}catch(e){}
+}
+function infoHide(){const o=document.getElementById('info');if(!o)return false;o.remove();if(HOLD.back&&HOLD.back.isConnected)HOLD.back.focus({preventScroll:true});HOLD.back=null;return true}
+document.addEventListener('pointerdown',e=>{
+  clearTimeout(HOLD.t);HOLD.swallow=false;
+  if(!e.isPrimary||e.button)return;
+  if(e.pointerType==='mouse'&&e.target.closest('select'))return; /* a mouse press opens the list straight away */
+  const i=holdInfo(e.target);if(!i)return;
+  HOLD.x=e.clientX;HOLD.y=e.clientY;
+  HOLD.t=setTimeout(()=>{HOLD.swallow=true;infoShow(i)},450);
+},true);
+document.addEventListener('pointermove',e=>{if(Math.hypot(e.clientX-HOLD.x,e.clientY-HOLD.y)>10)clearTimeout(HOLD.t)},true);
+for(const n of['pointerup','pointercancel'])document.addEventListener(n,()=>clearTimeout(HOLD.t),true);
+document.addEventListener('scroll',()=>clearTimeout(HOLD.t),true);
+/* letting go after a hold must not also press the button (or close the pop-up) */
+document.addEventListener('click',e=>{
+  if(HOLD.swallow){HOLD.swallow=false;e.stopPropagation();e.preventDefault();return}
+  const o=document.getElementById('info');if(!o)return;
+  e.stopPropagation();if(e.target===o||e.target.id==='infox')infoHide();
+},true);
+/* Android's own long press, a right-click, or the menu key */
+document.addEventListener('contextmenu',e=>{
+  if(document.getElementById('info')){e.preventDefault();return}
+  const i=holdInfo(e.target);if(!i)return;
+  e.preventDefault();clearTimeout(HOLD.t);if(e.pointerType==='touch')HOLD.swallow=true;infoShow(i);
+},true);
+document.addEventListener('keydown',e=>{
+  if(!document.getElementById('info'))return;
+  if(e.key==='Escape'){infoHide();e.preventDefault()}else if(e.key==='Tab')e.preventDefault();
+  e.stopPropagation();
+},true);
 
 const hot=window.claude?.hot;
 hot?.snapshot(()=>({...S,toast:'',undo:S.undo.slice(-60)}));
