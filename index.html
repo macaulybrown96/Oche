@@ -1540,8 +1540,8 @@ function dartDir(px,py){
 function dartShape(pts){
   const pw=LV.pw,n=pts.length,M=LV.mask;let nIn=0,mx=0,my=0;
   for(const j of pts)if(M[j]){nIn++;mx+=j%pw;my+=(j/pw|0)}if(nIn<6)return null;mx=mx/nIn+.5;my=my/nIn+.5;
-  const u=dartDir(mx,my);if(!u)return null;
-  const vx=-u[1],vy=u[0],G=4,SQ=4,T=new Float32Array(n),V=new Float32Array(n),par=new Int32Array(n);
+  let u=dartDir(mx,my);if(!u)return null;
+  let vx=-u[1],vy=u[0];const G=4,SQ=4,T=new Float32Array(n),V=new Float32Array(n),par=new Int32Array(n);
   for(let i=0;i<n;i++){const x=pts[i]%pw+.5,y=(pts[i]/pw|0)+.5;T[i]=x*u[0]+y*u[1];V[i]=x*vx+y*vy;par[i]=i}
   const fd=i=>{while(par[i]!==i){par[i]=par[par[i]];i=par[i]}return i};
   const grid=new Map(),key=(a,b)=>a*65536+b;
@@ -1559,6 +1559,15 @@ function dartShape(pts){
   if(st.wid>wmax){const bw=Math.max(8,rb*.08),o=idx.slice().sort((a,b)=>V[a]-V[b]);let bi=0,bn=0;
     for(let a=0,b=0;a<o.length;a++){while(b<o.length&&V[o[b]]-V[o[a]]<=bw)b++;if(b-a>bn){bn=b-a;bi=a}}
     if(bn>=o.length*.45){const I2=o.slice(bi,bi+bn),s2=stats(I2);if(s2.wid<=wmax&&s2.ext>=8){idx=I2;st=s2}}}
+  /* still too wide: a dart hanging at an angle lies across the usual direction. If the change is long and thin along a
+     line of its own, not far off the usual one, go by that line */
+  if(st.wid>wmax){let sx=0,sy=0,xx=0,yy=0,xy=0;const m=idx.length,X=i=>pts[i]%pw+.5,Y=i=>(pts[i]/pw|0)+.5;
+    for(const i of idx){sx+=X(i);sy+=Y(i)}sx/=m;sy/=m;
+    for(const i of idx){const x=X(i)-sx,y=Y(i)-sy;xx+=x*x;yy+=y*y;xy+=x*y}
+    const th=.5*Math.atan2(2*xy,xx-yy);let a=Math.cos(th),b=Math.sin(th);if(a*u[0]+b*u[1]<0){a=-a;b=-b}
+    if(a*u[0]+b*u[1]>.77){const T0=T.slice(),V0=V.slice();for(const i of idx){T[i]=X(i)*a+Y(i)*b;V[i]=-X(i)*b+Y(i)*a}
+      const s2=stats(idx);
+      if(s2.wid<=wmax&&s2.ext>=s2.wid*6){st=s2;u=[a,b,u[2]];vx=-b;vy=a}else{T.set(T0);V.set(V0)}}}
   const sel=idx.map(i=>pts[i]),{t0,t1,ext,wid}=st,m=sel.length;
   /* the tip: the end of the dart nearest the board */
   let es=0,ec=0;const lim=t0+Math.max(2,ext*.1);for(const i of idx)if(T[i]<=lim){es+=V[i];ec++}
@@ -1727,6 +1736,7 @@ function onLine(j,tip,u){const k=LV.pw/LV.vw,x=j%LV.pw+.5-tip[0]*k,y=(j/LV.pw|0)
 /* more of the dart scored a moment ago (its flight settling, or a part seen late), not another one */
 function sameDart(sh){
   const c=LV.lastC;if(!c||Date.now()-c.at>1600)return false;
+  if(sh.sel.length<c.n*.25)return true; /* far too small to be another dart */
   let n=0;for(const j of sh.sel)if(onLine(j,c.t,c.u))n++;return n>=sh.sel.length*.75;
 }
 /* the tip of a change is right where a scored dart already is */
@@ -1869,7 +1879,7 @@ function liveConfirm(g,early){
   const hiNow=grabHi();if(!c.ray)try{c.t0=c.t;c.t=pointTip(c,hiNow)}catch(e){}if(hiNow)LV.hiPrev=hiNow;
   const pos={x:c.t[0],y:c.t[1],blob:c.pts,set:c.set,pre:c.ref,dbgId:dbgSave('dart',c.ray?'tip from flight':'',c,grabFull())};
   if(c.geo&&pos.dbgId){LV.geo=LV.geo||{};LV.geo[pos.dbgId]={...c.geo,pw:LV.pw,vw:LV.vw}}
-  LV.lastC=c.geo?{at:Date.now(),t:c.t.slice(),u:c.geo.u}:null;
+  LV.lastC=c.geo?{at:Date.now(),t:c.t.slice(),u:c.geo.u,n:c.pts.length}:null;
   if(c.extra)LV.extra=pos;else if(LV.helper){LV.darts.push(pos);linkSend({t:'dart',b:ap(LV.Hf,c.t),q:c.q})}else localDart(pos,c.q);
   if(early){const nr=c.ref.slice(),pw=LV.pw;for(const j of c.pts)for(const k of[j,j-1,j+1,j-pw,j+pw])if(k>=0&&k<nr.length)nr[k]=g[k];LV.ref=nr}
   else LV.ref=g;
