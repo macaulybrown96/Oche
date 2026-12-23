@@ -1,0 +1,21 @@
+{
+  "name": "oche-relay",
+  "private": true,
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "GITHUB_TOKEN": {
+        "description": "The GitHub key you made for the oche-recordings repository. It starts with github_pat_"
+      },
+      "INVITE_CODE": {
+        "description": "The invite code. It has to match the one in your invite link."
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "oche-relay",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": {
+    "REPO": "macaulybrown96/oche-recordings",
+    "SITE": "https://macaulybrown96.github.io"
+  }
+}
