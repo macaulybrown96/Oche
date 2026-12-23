@@ -10,11 +10,7 @@
 const MAXPIECE = 15e6, MAXPIECES = 200;
 const SHA = /^[0-9a-f]{40}$/, NAME = /^oche-[a-z0-9-]{1,80}\.(webm|mp4|json)$/;
 
-async function same(a, b) {
-  const h = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
-  const [x, y] = await Promise.all([h(a), h(b)]);
-  return x.reduce((d, v, i) => d | (v ^ y[i]), 0) === 0;
-}
+const sha256 = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(v => v.toString(16).padStart(2, '0')).join('');
 
 export default {
   async fetch(req, env) {
@@ -22,8 +18,8 @@ export default {
     const say = (o, status = 200) => Response.json(o, { status, headers: cors });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors,
       'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type, X-Invite', 'Access-Control-Max-Age': '86400' } });
-    if (!env.INVITE_CODE || !env.GITHUB_TOKEN) return say({ error: 'setup' }, 503);
-    if (!await same(req.headers.get('X-Invite') || '', env.INVITE_CODE)) return say({ error: 'invite' }, 403);
+    if (!env.INVITE_HASH || !env.GITHUB_TOKEN) return say({ error: 'setup' }, 503);
+    if (await sha256(req.headers.get('X-Invite') || '') !== env.INVITE_HASH) return say({ error: 'invite' }, 403);
 
     const gh = (path, body) => fetch(`${env.GITHUB_API || 'https://api.github.com'}/repos/${env.REPO}/git/${path}`, { method: 'POST', body, headers: {
       'Authorization': `Bearer ${env.GITHUB_TOKEN}`, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json', 'User-Agent': 'oche-relay' } });

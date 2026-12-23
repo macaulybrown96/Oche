@@ -5,6 +5,9 @@
   "workers_dev": true,
   "vars": {
     "REPO": "macaulybrown96/oche-recordings",
-    "SITE": "https://macaulybrown96.github.io"
+    "SITE": "https://macaulybrown96.github.io",
+    // SHA-256 of the invite code (26 random letters and digits, so the code can't be worked out from this).
+    // Put a new one here to stop old invite links working.
+    "INVITE_HASH": "546ac4d387f196611ea1cb2c9765835689c6ea3bbf6d9a8f1c3faaa7fb09d7ac"
   }
 }

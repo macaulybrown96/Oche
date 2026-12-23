@@ -12,9 +12,6 @@
     "bindings": {
       "GITHUB_TOKEN": {
         "description": "The GitHub key you made for the oche-recordings repository. It starts with github_pat_"
-      },
-      "INVITE_CODE": {
-        "description": "The invite code. It has to match the one in your invite link."
       }
     }
   }

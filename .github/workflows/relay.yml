@@ -1,7 +1,6 @@
 # Puts relay/ on Cloudflare. Keys live only in this repository's Actions secrets:
 #   CLOUDFLARE_API_TOKEN  Cloudflare token made from the "Edit Cloudflare Workers" template
 #   RECORDINGS_KEY        GitHub token that can only open the private recordings repository
-#   INVITE_CODE           the code in the invite link
 name: Upload service
 on:
   push:
@@ -23,13 +22,12 @@ jobs:
       WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v4
-      - name: Check the three secrets are there
+      - name: Check the two secrets are there
         env:
           RECORDINGS_KEY: ${{ secrets.RECORDINGS_KEY }}
-          INVITE_CODE: ${{ secrets.INVITE_CODE }}
         run: |
-          ok=1; for n in CLOUDFLARE_API_TOKEN RECORDINGS_KEY INVITE_CODE; do [ -n "${!n}" ] || { echo "::error::$n is missing"; ok=0; }; done; [ $ok = 1 ]
-          jq -n '{GITHUB_TOKEN: env.RECORDINGS_KEY, INVITE_CODE: env.INVITE_CODE}' > "$RUNNER_TEMP/secrets.json"
+          ok=1; for n in CLOUDFLARE_API_TOKEN RECORDINGS_KEY; do [ -n "${!n}" ] || { echo "::error::$n is missing"; ok=0; }; done; [ $ok = 1 ]
+          jq -n '{GITHUB_TOKEN: env.RECORDINGS_KEY}' > "$RUNNER_TEMP/secrets.json"
           code=$(curl -s -o "$RUNNER_TEMP/repo.json" -w '%{http_code}' -H "Authorization: Bearer $RECORDINGS_KEY" https://api.github.com/repos/macaulybrown96/oche-recordings)
           [ "$code" = 200 ] || { echo "::error::RECORDINGS_KEY can't open the recordings repository (GitHub said $code)"; exit 1; }
       - name: Find the Cloudflare account and its workers.dev name
@@ -47,8 +45,6 @@ jobs:
       - name: Deploy
         run: npx --yes wrangler@4.177.0 deploy --secrets-file "$RUNNER_TEMP/secrets.json"
       - name: Say hello to it
-        env:
-          INVITE_CODE: ${{ secrets.INVITE_CODE }}
         run: |
-          for i in $(seq 20); do r=$(curl -s -H "X-Invite: $INVITE_CODE" "$URL/hello" || true); [ "$r" = '{"ok":true}' ] && { echo "Running at $URL"; exit 0; }; sleep 6; done
+          for i in $(seq 20); do r=$(curl -s "$URL/hello" || true); [ "$r" = '{"error":"invite"}' ] && { echo "Running at $URL"; exit 0; }; sleep 6; done
           echo "::error::No answer from $URL"; exit 1

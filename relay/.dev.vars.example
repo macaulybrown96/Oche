@@ -1,4 +1,0 @@
-# A fine-grained GitHub token that can only open the private recordings repository (Contents: read and write)
-GITHUB_TOKEN=
-# Any long made-up word. It goes in the invite link; change it to stop old links working.
-INVITE_CODE=
