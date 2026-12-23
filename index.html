@@ -230,7 +230,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='23 Dec 2026, 12:02 PM';
+const VERSION='23 Dec 2026, 12:27 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -949,7 +949,8 @@ function vSettings(){
     <p class="note" style="margin:8px 0">While on, the live camera films the board for the whole time it’s open, along with a log of every dart it spotted, ignored or you fixed. Export it and send both files to the developer, who can play the match back through Oche dart by dart. About 10 MB a minute; the latest recording is kept on this device, and the one before it until the new one is 3 minutes long.${recMB?` Saved now: ${recMB.toFixed(1)} MB.`:''}</p>
     ${recMB&&invited()?`<button class="big" data-a="sendRec">Send recording</button>${recN>1?'<button class="alt" data-a="sendRecPrev">Send the one before</button>':''}`:''}
     ${recMB?`<div class="seg"><button data-a="exportRec">Export recording</button>${recN>1?`<button data-a="exportRecPrev">Export the one before</button>`:''}<button data-a="clrRec">Delete recording</button></div>`:''}
-    ${invited()?`<p class="note" style="margin:8px 0">You can send recordings and test data to the developer as ${esc(S.cfg.invNm)}.</p><div class="seg"><button data-a="invOff">Turn sending off</button></div>`:''}
+    <h3 style="margin-top:12px">Send to the developer</h3>
+    ${invited()?`<p class="note" style="margin:0 0 8px">You’re joined as ${esc(S.cfg.invNm)}. ${recMB||dbgN?'The Send buttons are above.':'Send buttons appear above once a recording or test data is saved on this phone.'}</p><div class="seg"><button data-a="invShare">Share invite link</button><button data-a="invOff">Turn sending off</button></div><p class="note" style="margin:8px 0">Anyone with the link can send recordings, so only share it with people who are testing Oche.</p>`:'<p class="note" style="margin:0 0 6px">Testers can send recordings and test data straight from here. It needs an invite link: ask whoever told you about Oche, then open the link on this phone.</p>'}
     <h3 style="margin-top:12px">Camera accuracy (testing)</h3>${accLine('one','One phone')+accLine('two','Two phones')||'<p class="note" style="margin:0 0 6px">Play a few visits with the live camera and the results show here.</p>'}
     ${(S.acc||[]).length?`<div class="seg"><button data-a="accReset">Reset accuracy</button></div>`:''}`)}
   <p class="note" style="text-align:center">Oche version: ${VERSION}</p>`;
@@ -1048,6 +1049,8 @@ function vModal(){
   }else if(m.t==='invite'){
     b=`<h2>Help test Oche?</h2><p class="note">You’ve been invited to send your camera recordings and test data to Oche’s developer. ${SENDTO}</p><p class="note">Nothing is sent until you tap Send, and you’re asked each time.</p>
     <h3 class="note">Your first name or a nickname</h3><input data-nm style="width:100%;box-sizing:border-box;font-size:17px;padding:11px 12px;border:1px solid #8886;border-radius:10px;margin-bottom:10px" maxlength="24" autocomplete="off" aria-label="Your first name or a nickname" value="${esc(m.nm)}"><button class="big" data-a="invOk">Join</button><button class="alt" data-a="mx">No thanks</button>`;
+  }else if(m.t==='invlink'){
+    b=`<h2>Invite link</h2><p class="note">Hold the link to copy it.</p><p style="overflow-wrap:anywhere;user-select:all;-webkit-user-select:all">${esc(m.url)}</p><button class="big" data-a="mx">Done</button>`;
   }else if(m.t==='send'&&SEND){
     const J=SEND,w=J.kind==='camera'?'recording':'test data';
     b=J.st==='done'?`<h2>Sent</h2><p class="note">Thank you! Your ${w} arrived safely. It’s still on this phone too, until you delete it.</p><button class="big" data-a="mx">Done</button>`
@@ -3208,6 +3211,12 @@ async function sendGo(){
   document.removeEventListener('visibilitychange',vis);try{wl&&wl.release()}catch(e){}
   if(SEND===J)render();
 }
+/* the link is put together from the code saved when this phone joined: the page itself is public and mustn't hold it */
+async function shareInvite(){
+  if(!invited())return;const url=location.origin+location.pathname+'#invite='+S.cfg.inv;
+  if(navigator.share)try{await navigator.share({title:'Oche',text:'Help test Oche, the darts scorer. Open this link on the phone you’ll film with:',url});return}catch(e){if(e.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(url);toast('Invite link copied')}catch(e){S.modal={t:'invlink',url}}render();
+}
 function sendStop(){const J=SEND;SEND=null;if(J&&J.x)try{J.x.abort()}catch(e){}}
 const SENDTO='It goes to private storage on GitHub, by way of Cloudflare. Only Oche’s developer and Claude, the AI that helps build Oche, can watch it.';
 async function exportShots(){
@@ -3328,6 +3337,7 @@ const A={
   exportDbg:()=>{exportDbg()},
   sendRec:()=>{askSend('camera')},sendRecPrev:()=>{askSend('camera',true)},sendDbg:()=>{askSend('testdata')},sendGo:()=>{sendGo()},
   invOk:()=>{const m=S.modal,n=m.nm.trim();if(!n){toast('Type a name first');return}S.cfg.inv=m.code;S.cfg.invNm=n;S.modal=null;S.scr=S.g?S.scr:'setup';toast('You’re in. Send buttons are in Settings, under Camera')},
+  invShare:()=>{shareInvite()},
   invOff:()=>{S.cfg.inv='';toast('Sending is off')},
   saveFile:v=>{const f=SAVES[+v];if(f){saveBlob(f.b,f.n);f.done=true;render()}},
   clrDbg:()=>{DBG.clear().then(dbgCount)},
@@ -3453,6 +3463,7 @@ const INFO=()=>{
   sendRec:{n:'Send recording',d:'Sends the latest video and its log straight to Oche’s developer, with no files to save. You see where it goes and confirm first.'},
   sendRecPrev:{n:'Send the one before',d:'Sends the recording made before the latest one.'},
   sendDbg:{n:'Send test data',d:'Sends the collected pictures and corrections straight to Oche’s developer. You see where they go and confirm first.'},
+  invShare:{n:'Share invite link',d:'Sends the invite link to someone you choose, so they can send recordings from their phone too. Only share it with people who are testing Oche. They can’t see your videos.'},
   invOff:{n:'Turn sending off',d:'Forgets your invite on this device and hides the Send buttons. What you already sent stays with the developer. Open the invite link again to turn it back on.'},
   exportDbg:{n:'Export test data',d:'Saves the collected pictures and corrections as a file to send to the developer. A lot of data comes as several smaller files.'},
   clrDbg:{n:'Clear test data',d:'Deletes the collected test data from this device straight away.'},
