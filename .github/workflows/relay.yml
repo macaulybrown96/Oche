@@ -28,9 +28,12 @@ jobs:
         run: |
           ok=1; bad() { echo "::error::$1"; ok=0; }
           if [ -z "$RECORDINGS_KEY" ]; then bad "RECORDINGS_KEY is missing"; else
-            # sending nothing is refused as "invalid" (422) by a key that may write, and as "not allowed" (403, 404) by one that may not
-            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' -H "Authorization: Bearer $RECORDINGS_KEY" https://api.github.com/repos/macaulybrown96/oche-recordings/git/blobs)
-            case $code in 201|422) echo "::notice::RECORDINGS_KEY works";; *) bad "RECORDINGS_KEY can't add to the recordings repository (GitHub said $code)";; esac
+            # what the key can do, as GitHub's answer codes only: this log is public
+            gh() { curl -s -o "$RUNNER_TEMP/r.json" -w '%{http_code}' -H "Authorization: Bearer $RECORDINGS_KEY" "$@"; }
+            R=https://api.github.com/repos/macaulybrown96/oche-recordings
+            who=$(gh https://api.github.com/user); see=$(gh $R); read=$(gh $R/contents/README.md); add=$(gh -X POST -d '{"content":"test","encoding":"utf-8"}' $R/git/blobs)
+            case $RECORDINGS_KEY in github_pat_*) kind=fine-grained;; ghp_*) kind=classic;; *) kind=unknown;; esac
+            if [ "$add" = 201 ]; then echo "::notice::RECORDINGS_KEY works"; else bad "RECORDINGS_KEY ($kind): account $who, sees the repository $see, reads $read, adds $add"; fi
           fi
           [ -n "$CLOUDFLARE_API_TOKEN" ] || bad "CLOUDFLARE_API_TOKEN is missing"
           [ $ok = 1 ]
