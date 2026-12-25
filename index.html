@@ -230,7 +230,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='25 Dec 2026, 1:48 PM';
+const VERSION='25 Dec 2026, 8:24 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -1798,7 +1798,8 @@ function liveTick(){
     /* line this picture up with the reference so wobble doesn't look like movement */
     LV.slack=null;if(LV.ref){const t=regShift(raw,LV.ref,LV.off);if(t){if(Math.hypot(t[0],t[1])>.15){g=shiftImg(raw,t,LV.ref);LV.slack=slackFor(LV.ref)}const o=LV.off||[0,0];LV.off=t;if(Math.hypot(t[0]-o[0],t[1]-o[1])>.3)liveDraw()}else LV.off=null}else{g=lookStart(raw);if(LV.rb&&LV.rb.fresh)LV.pframe=null}
     if(LV.pframe){
-      const mv=motion(g,LV.pframe);settle(g,LV.pframe);handSeen(mv);lookFill(g);
+      const mv=motion(g,LV.pframe);settle(g,LV.pframe);handSeen(mv);lookFill(g);afterHand(g);
+      if(LV.mcand&&(LV.mcand.age=(LV.mcand.age||0)+1)>=4&&LV.handN<1&&heldFor([...LV.mcand.set])>=3)liveMissConfirm(g);
       if(LV.cand){LV.cand.age=(LV.cand.age||0)+1;if(mv<=Math.max(12,LV.area*.0015)&&!LV.cand.hi&&LV.cand.age>=HIAGE)LV.cand.hi=grabHi()}
       if(mv>Math.max(12,LV.area*.0015)){LV.still=0;if(!LV.cand)liveEarly(g);if(LV.cand&&LV.cand.age>=AGE)liveConfirm(g,true);if(!LV.cand&&!LV.mcand&&(LV.mvTick=(LV.mvTick||0)+1)%2===0)wireDisp();if(!LV.burst)LV.burst={t0:Date.now(),max:mv};else LV.burst.max=Math.max(LV.burst.max,mv);LV.moved=true}
       else{
@@ -1857,6 +1858,13 @@ function lookFill(g){
 function handSeen(mv){
   LV.handN=mv>LV.area*.04?Math.min(6,(LV.handN||0)+1):Math.max(0,(LV.handN||0)-.5);
   if(LV.handN>=3){LV.tHand=Date.now();LV.handPull=true}
+}
+/* No darts scored yet and a hand has just been at the board: nothing can have been thrown, so what it leaves behind is how the
+   board looks now. Learnt spot by spot, or darts left in while lining up would score as they come out if the picture never went still. */
+function afterHand(g){
+  if(!LV.ref||LV.hole||LV.cand||LV.mcand||LV.helper||LV.state!=='watch'||LV.darts.length||!handJust()||LV.handN>=1||(LV.ahTick=(LV.ahTick||0)+1)%3)return;
+  const q=LV.set,r=LV.ref.slice();for(let i=0;i<g.length;i++)if(q[i]>=3)r[i]=g[i];
+  LV.ref=r;LV.hiPrev=grabHi();
 }
 /* nobody can pull darts, walk back and throw within 3 seconds */
 const handJust=()=>!!LV.tHand&&Date.now()-LV.tHand<3000;
@@ -2302,8 +2310,8 @@ function offBoard(g){
 }
 function liveMissConfirm(g){
   const c=LV.mcand;LV.mcand=null;if(!c||S.g.done)return;
-  const op=c.board?changed(g,c.ref,LV.dmask):changedIn(g,c.ref,LV.omask);let ov=0;for(const j of op)if(c.set.has(j))ov++;
-  if(ov<c.n*.6){LV.ref=g;liveUI();return}
+  const op=c.board?changed(g,c.ref,LV.dmask):changedIn(g,c.ref,LV.omask);if(c.board&&LV.omask)op.push(...changedIn(g,c.ref,LV.omask));let ov=0;for(const j of new Set(op))if(c.set.has(j))ov++;
+  if(ov<c.n*.6){if(changed(g,LV.ref,LV.dmask).length<LV.area*.0015)LV.ref=g;else LV.more=true;liveUI();return}
   const id=c.pts?dbgSave('dart',c.board?'tip off the board':'in the surround',{pts:c.pts,t:c.t,q:c.q,refImg:c.refImg},grabFull(),{auto:'Miss',final:'Miss'}):null;
   const all=c.pts?changed(g,LV.ref,LV.dmask):[],rest=c.pts?othersThan({pts:c.pts},all):null;
   if(rest){const mine=grow(c.pts,2);for(const j of rest)mine.delete(j);refPatch(LV.ref,mine,g);if(LV.hiPrev)hiBlend(LV.hiPrev,grabHi(),mine);refImgPatch(mine);LV.more=true}else LV.ref=g;
