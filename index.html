@@ -230,7 +230,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='23 Dec 2026, 5:57 PM';
+const VERSION='25 Dec 2026, 1:48 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -1627,7 +1627,7 @@ function dartShape(pts){
     for(const i of idx){sx+=X(i);sy+=Y(i)}sx/=m;sy/=m;
     for(const i of idx){const x=X(i)-sx,y=Y(i)-sy;xx+=x*x;yy+=y*y;xy+=x*y}
     const th=.5*Math.atan2(2*xy,xx-yy);let a=Math.cos(th),b=Math.sin(th);if(a*u[0]+b*u[1]<0){a=-a;b=-b}
-    if(a*u[0]+b*u[1]>.77){const T0=T.slice(),V0=V.slice();for(const i of idx){T[i]=X(i)*a+Y(i)*b;V[i]=-X(i)*b+Y(i)*a}
+    if(a*u[0]+b*u[1]>(u[2]<10?.4:.77)){const T0=T.slice(),V0=V.slice();for(const i of idx){T[i]=X(i)*a+Y(i)*b;V[i]=-X(i)*b+Y(i)*a}
       const s2=stats(idx);
       if(s2.wid<=wmax&&s2.ext>=s2.wid*6){st=s2;u=[a,b,u[2]];vx=-b;vy=a}else{T.set(T0);V.set(V0)}}}
   const sel=idx.map(i=>pts[i]),{t0,t1,ext,wid}=st,m=sel.length;
@@ -1646,6 +1646,8 @@ function dartShape(pts){
    once it is taken out, and so on. The one that has been still the longest landed first. */
 /* big or long enough next to another dart of n pixels to be a dart itself, not a bit of that one */
 const wholeDart=(sh,n)=>sh.sel.length>=n*.65||sh.sel.length>=n*.3&&sh.ext>=3*(sh.u[2]||8);
+/* nearly all of this change is past the double ring */
+function outside(pts){let n=0;for(const j of pts){const[x,y]=ap(LV.Hp,[j%LV.pw+.5,(j/LV.pw|0)+.5]);if(Math.hypot(x,y)>R.do+4)n++}return n>=pts.length*.9}
 /* is this change to the side of the line of a dart with this tip, by more than a flight is wide (about 4 cm)? */
 function apart(sel,tip,u){const k=LV.pw/LV.vw;let v=0;for(const j of sel)v+=-(j%LV.pw+.5-tip[0]*k)*u[1]+((j/LV.pw|0)+.5-tip[1]*k)*u[0];return Math.abs(v/sel.length)>Math.max(6,u[2]||12)}
 function dartPick(pts,early){
@@ -1807,6 +1809,7 @@ function liveTick(){
         if(LV.still===3){if(LV.burst){LV.lastBurst={dur:Date.now()-LV.burst.t0-390,max:LV.burst.max};LV.burst=null}liveStable(g)}
         else if(LV.still===7&&LV.mcand)liveMissConfirm(g);
         else if(LV.cand){if(LV.cand.age>=AGE)liveConfirm(g)}
+        else if(LV.still>3&&LV.still%4===2&&!LV.mcand&&offBoard(g)){LV.moved=true;LV.still=3;liveStable(g)}
         else if(LV.more&&!LV.mcand&&LV.still<9){liveEarly(g);if(LV.cand&&LV.cand.age>=AGE)liveConfirm(g)}
         else if(LV.more&&LV.still===9&&!LV.mcand){LV.more=false;if(LV.state==='watch'){LV.ref=g;LV.hiPrev=grabHi()}}
         else if((LV.still===5||(LV.still>8&&LV.still%8===0))&&!LV.cand&&!LV.mcand){if((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack())){LV.ref=grab();g=LV.ref.slice();LV.off=null;LV.hiPrev=grabHi();liveUI()}else if((LV.dispT||LV.dispSeed)&&LV.still>=13){LV.dispT=LV.dispSeed=null;liveDraw()}}
@@ -1864,6 +1867,24 @@ function isRemoval(pts,g){
   for(const j of pts)if(Math.abs(g[j]-c[j]-a)<=T&&Math.abs(f[j]-c[j]-b)>T)n++;
   return n>=pts.length*.6;
 }
+/* is something new here that wasn't on the bare board? A dart landing across another one (and pushing it aside) changes the
+   first dart's spot just as a pull-out does, but it adds to the board instead of clearing it */
+function adds(pts,g){
+  const c=LV.clean,f=LV.ref;if(!c||!f||c.length!==g.length||!pts.length)return false;
+  const T=thr()*.8,a=meanShift(g,c),b=meanShift(f,c);let n=0;for(const j of pts)if(Math.abs(g[j]-c[j]-a)>T&&Math.abs(f[j]-c[j]-b)<=T)n++;
+  return n>=pts.length*.4;
+}
+/* A dart near the edge of the board seen from the side: its flight and shaft hang out past the board and the dark barrel
+   hardly shows on it, so little changes on the board itself. Take it if it has the shape of a dart that ends on the board. */
+function edgeDart(pts,g){
+  if(pts.length<LV.area*.003||pts.length>LV.area*.05||handJust()||LV.handN>=1||LV.tPull&&Date.now()-LV.tPull<4000||ownFlight(pts))return null;
+  if(LV.omask){const s=new Set(pts);for(const j of changedIn(g,LV.ref,LV.omask))s.add(j);pts=[...s]}
+  const sh=dartPick(pts);if(!sh||!sh.ok||sameDart(sh)||isRemoval(sh.sel,g))return null;
+  const on=(t,m)=>{const[x,y]=ap(LV.Hf,t);return Math.hypot(x,y)<=R.do+m};
+  if(sh.ext>=(sh.edge?1.2:2)*sh.u[2]&&on(sh.tip,4))return sh;
+  /* only the flight shows: is the point, one dart length further in, on the board? */
+  const k=LV.vw/LV.pw,l=dartLen()*sh.u[2];return !sh.edge&&sh.u[2]>=10&&on([(sh.fe[0]-sh.u[0]*l)*k,(sh.fe[1]-sh.u[1]*l)*k],-6)?sh:null;
+}
 function liveEarly(g){
   if(LV.state!=='watch'||!LV.ref||LV.mcand||(!LV.helper&&S.g.done)||handJust()||LV.handN>=1)return;
   const all=changed(g,LV.ref,LV.dmask),A=LV.area,M=LV.mask,q=LV.set,pts=[];let n=0;
@@ -1906,9 +1927,11 @@ function liveCand(sh,g,extra){
 function liveStable(g,again){
   if(!LV.ref){LV.ref=g;LV.moved=false;LV.hiPrev=grabHi();liveUI();return}
   if(!again){if(!LV.moved)return;LV.moved=false;if(LV.cand)liveConfirm(g,true)}
+  let edge=null;
   /* changes on the board decide what happened; changes just off it only help to make up a dart's shape */
   let pts=changed(g,LV.ref,LV.dmask),n=0;const A=LV.area,M=LV.mask;for(const j of pts)if(M[j])n++;
-  if(n<A*.0012){
+  if(n<A*.0012&&LV.state==='watch')edge=edgeDart(pts,g);
+  if(n<A*.0012&&!edge){
     if(again)LV.ref=g;
     if(!LV.cand)LV.hiPrev=grabHi();
     if(!LV.helper&&LV.state==='watch'&&!S.g.done&&LV.omask){
@@ -1922,7 +1945,7 @@ function liveStable(g,again){
     }
     liveUI();return}
   LV.lastBurst=null;
-  let sh=n<=A*.08?dartPick(pts):null;
+  let sh=edge||(n<=A*.08?dartPick(pts):null);
   /* a tiny camera shake lights up every printed edge in thin lines, which hides a new dart among them. Keep only
      solid patches (they survive a 3x3 shrink) and look for the dart in those */
   if(!(sh&&sh.ok)&&n>A*.004&&n<=A*.25){const op=solidOnly(pts);let m=0;for(const j of op)if(M[j])m++;
@@ -1955,7 +1978,7 @@ function liveStable(g,again){
   /* darts being pulled out before the visit is over */
   /* a "new dart" right where a scored one already is, with that dart's picture changed: it's being pulled out */
   const tipNear=!!(sh&&sh.tip)&&nearDart(sh.tip);
-  const nb=boardDarts(),pulled=nb>0&&(dartsCovered(pts,.8)>=Math.min(2,nb)||n>A*.2||((tipNear||LV.handPull)&&dartsCovered(pts,.6)>=1)); /* one dart clearly gone after a hand at the board is enough */
+  const nb=boardDarts(),pulled=nb>0&&!(n<=A*.08&&adds(pts,g))&&(dartsCovered(pts,.8)>=Math.min(2,nb)||n>A*.2||((tipNear||LV.handPull)&&dartsCovered(pts,.6)>=1)); /* one dart clearly gone after a hand at the board is enough */
   /* a hand has only just left: what changed is a dart taken out or straightened, not one thrown */
   if(n<=A*.08&&!pulled&&(handJust()||isRemoval(sh&&sh.ok?sh.sel:pts,g))){LV.ref=g;LV.hiPrev=grabHi();liveUI();return}
   if(n<=A*.08&&!pulled&&sh&&sameDart(sh)){LV.ref=g;LV.hiPrev=grabHi();liveUI();return}
@@ -1966,6 +1989,7 @@ function liveStable(g,again){
     else{const pm=changed(g,LV.ref);dp=pm;t=tipOf(pm);q=LV.lastQ;why=pm.big<pm.length*.45?'scattered':(q<.18&&pm.length>A*.004)?'not dart-shaped':''}
     const[bx,by]=ap(LV.Hf,t),off=Math.hypot(bx,by)>R.do+4;
     if(off&&!why&&LV.state==='watch'&&!LV.helper&&!S.g.done&&!(LV.tPull&&Date.now()-LV.tPull<4000)){LV.mcand={set:new Set(dp),n:dp.length,ref:LV.ref,board:true,pts:dp,t,q,refImg:LV.refImg};liveUI();return}
+    if(why==='scattered'&&LV.state==='watch'&&!LV.helper&&!S.g.done&&!handJust()&&!(LV.tPull&&Date.now()-LV.tPull<4000)&&pts.length>=A*.004&&outside(pts)){LV.mcand={set:new Set(pts),n:pts.length,ref:LV.ref,board:true,pts,t:null,q:0,refImg:LV.refImg};liveUI();return}
     if(why||off){LV.rej=(LV.rej||0)+1;
       dbgSave('rejected',why||'off board',{pts,t,q,refImg:LV.refImg},grabFull());
       LV.ref=g;liveUI();return}
@@ -2270,6 +2294,11 @@ function changedIn(g,ref,m){
     while(st.length){const j=st.pop();c.push(j);const x=j%pw;for(const k of[j-1,j+1,j-pw,j+pw]){if(k<0||k>=N||(k===j-1&&x===0)||(k===j+1&&x===pw-1))continue;if(b[k]&&!seen[k]){seen[k]=1;st.push(k)}}}
     if(c.length>=6){for(const j of c)pts.push(j);big=Math.max(big,c.length)}}
   pts.big=big;return pts;
+}
+/* has something appeared beside the board without much moving on the board itself? */
+function offBoard(g){
+  if(!LV.ref||!LV.omask||LV.helper||LV.state!=='watch'||S.g.done)return false;
+  const op=changedIn(g,LV.ref,LV.omask);return op.length>=LV.area*.003&&op.big>=op.length*.45;
 }
 function liveMissConfirm(g){
   const c=LV.mcand;LV.mcand=null;if(!c||S.g.done)return;
