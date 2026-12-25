@@ -230,7 +230,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='25 Dec 2026, 8:24 PM';
+const VERSION='25 Dec 2026, 8:36 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -946,7 +946,7 @@ function vSettings(){
     ${dbgN&&invited()?'<button class="big" data-a="sendDbg">Send test data</button>':''}
     ${dbgN?`<div class="seg"><button data-a="exportDbg">Export test data</button><button data-a="clrDbg">Clear test data</button></div>`:''}
     <h3 style="margin-top:12px">Developer tool: record the camera</h3>${seg('rec',!!c.rec,[[false,'Off'],[true,'On']])}
-    <p class="note" style="margin:8px 0">While on, the live camera films the board for the whole time it’s open, along with a log of every dart it spotted, ignored or you fixed. Export it and send both files to the developer, who can play the match back through Oche dart by dart. About 10 MB a minute; the latest recording is kept on this device, and the one before it until the new one is 3 minutes long.${recMB?` Saved now: ${recMB.toFixed(1)} MB.`:''}</p>
+    <p class="note" style="margin:8px 0">While on, the live camera films the board for the whole time it’s open, along with a log of every dart it spotted, ignored or you fixed. Export it and send both files to the developer, who can play the match back through Oche dart by dart. About 10 to 20 MB a minute; the latest recording is kept on this device, and the one before it until the new one is 3 minutes long.${recMB?` Saved now: ${recMB.toFixed(1)} MB.`:''}</p>
     ${recMB&&invited()?`<button class="big" data-a="sendRec">Send recording</button>${recN>1?'<button class="alt" data-a="sendRecPrev">Send the one before</button>':''}`:''}
     ${recMB?`<div class="seg"><button data-a="exportRec">Export recording</button>${recN>1?`<button data-a="exportRecPrev">Export the one before</button>`:''}<button data-a="clrRec">Delete recording</button></div>`:''}
     <h3 style="margin-top:12px">Send to the developer</h3>
@@ -1389,7 +1389,7 @@ async function liveOpen(helper){
 }
 /* back or front camera, with zoom if the phone allows it */
 async function camStream(){
-  const base={facingMode:{ideal:S.cfg.face||'environment'},width:{ideal:1280},height:{ideal:720}};
+  const base={facingMode:{ideal:S.cfg.face||'environment'},width:{ideal:1920},height:{ideal:1080}};
   try{return await navigator.mediaDevices.getUserMedia({video:{...base,zoom:true},audio:false})}
   catch(e){return await navigator.mediaDevices.getUserMedia({video:base,audio:false})}
 }
@@ -2015,7 +2015,7 @@ function liveStable(g,again){
 /* ---------- the dart's point ----------
    The steel point is thin and often the same shade as the board behind it, so the change blob usually stops where the
    barrel ends – short of where the dart actually went in. Look on along the dart in a sharper picture for the point. */
-function grabHi(){if(!LV||!LV.video)return null;const w=Math.min(960,LV.vw),h=Math.round(w*LV.vh/LV.vw),cv=LV.hiCv||(LV.hiCv=document.createElement('canvas'));
+function grabHi(){if(!LV||!LV.video)return null;const w=Math.min(LV.vh>LV.vw?1080:1280,LV.vw),h=Math.round(w*LV.vh/LV.vw),cv=LV.hiCv||(LV.hiCv=document.createElement('canvas'));
   if(cv.width!==w||cv.height!==h||!LV.hiCx){cv.width=w;cv.height=h;LV.hiCx=cv.getContext('2d',{willReadFrequently:true})}
   try{LV.hiCx.drawImage(LV.video,0,0,w,h);return{d:LV.hiCx.getImageData(0,0,w,h).data,W:w,Hh:h,off:LV.off?LV.off.slice():[0,0]}}catch(e){return null}}
 function extendTip(A,B,W,Hh,tip,ax,maxL,offA,offB){
@@ -3205,7 +3205,7 @@ function recDrop(keep){return DB.tx('readwrite',s=>{const q=s.openCursor();q.add
 function recStart(){
   if(!S.cfg.rec||!LV||!LV.stream||REC.mr||typeof MediaRecorder==='undefined')return;
   const type=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm','video/mp4'].find(t=>{try{return MediaRecorder.isTypeSupported(t)}catch(e){return false}})||'';
-  let mr;try{mr=new MediaRecorder(new MediaStream(LV.stream.getVideoTracks()),{...(type?{mimeType:type}:{}),videoBitsPerSecond:1500000})}catch(e){toast('This phone can’t record the camera');return}
+  let mr;try{mr=new MediaRecorder(new MediaStream(LV.stream.getVideoTracks()),{...(type?{mimeType:type}:{}),videoBitsPerSecond:LV.vw*LV.vh>1e6?3000000:1500000})}catch(e){toast('This phone can’t record the camera');return}
   const sid=Date.now();REC.mr=mr;REC.sid=sid;REC.seq=0;REC.t0=performance.now();REC.ev=[];REC.type=mr.mimeType||type||'video/webm';
   /* keep the one before until this one is 3 minutes long, so a quick look at the camera doesn't wipe a whole match */
   recAll().then(a=>{const ids=[...new Set(a.map(r=>r.sid))].filter(x=>x!==sid).sort((x,y)=>y-x);if(ids.length>1)DB.tx('readwrite',st=>{const q=st.openCursor();q.addEventListener('success',()=>{const c=q.result;if(c){if(c.value.sid!==sid&&c.value.sid!==ids[0])c.delete();c.continue()}});return q},'rec')});
