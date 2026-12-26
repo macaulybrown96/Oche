@@ -230,7 +230,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='25 Dec 2026, 8:36 PM';
+const VERSION='26 Dec 2026, 1:38 AM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -1578,10 +1578,12 @@ function tipOf(pts){
 function camPose(Hb,pw,ph){
   if(!Hb)return null;const cx=pw/2,cy=ph/2;
   const a=[Hb[0]-cx*Hb[6],Hb[3]-cy*Hb[6],Hb[6]],b=[Hb[1]-cx*Hb[7],Hb[4]-cy*Hb[7],Hb[7]],c=[Hb[2]-cx*Hb[8],Hb[5]-cy*Hb[8],Hb[8]];
-  const f2=-(a[0]*b[0]+a[1]*b[1])/(a[2]*b[2]);if(!(f2>0)||!isFinite(f2))return null;
-  const f=Math.sqrt(f2);if(f<pw*.3||f>pw*8)return null;
+  /* the lens comes out of the board's slant, which from further back is too slight to measure: then go by a usual phone lens */
+  const f2=-(a[0]*b[0]+a[1]*b[1])/(a[2]*b[2]),W=Math.max(pw,ph),usual=!(f2>(W*.6)**2&&f2<(W*3.5)**2),f=usual?W*1.07:Math.sqrt(f2);
   const A=[a[0]/f,a[1]/f,a[2]],B=[b[0]/f,b[1]/f,b[2]],C=[c[0]/f,c[1]/f,c[2]],la=Math.hypot(...A),lb=Math.hypot(...B),lt=Math.sqrt(la*lb);
   let r1=A.map(v=>v/la),r2=B.map(v=>v/lb),t=C.map(v=>v/lt);
+  if(![...r1,...r2,...t].every(Number.isFinite))return null;
+  if(usual){const p=r1.map((v,i)=>v+r2[i]),m=r1.map((v,i)=>v-r2[i]),lp=Math.hypot(...p)*Math.SQRT2,lm=Math.hypot(...m)*Math.SQRT2;r1=p.map((v,i)=>v/lp+m[i]/lm);r2=p.map((v,i)=>v/lp-m[i]/lm)} /* square them up */
   if(t[2]<0){r1=r1.map(v=>-v);r2=r2.map(v=>-v);t=t.map(v=>-v)}
   const r3=[r1[1]*r2[2]-r1[2]*r2[1],r1[2]*r2[0]-r1[0]*r2[2],r1[0]*r2[1]-r1[1]*r2[0]];
   const cz=-(r3[0]*t[0]+r3[1]*t[1]+r3[2]*t[2]); // the phone's side of the board
