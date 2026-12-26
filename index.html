@@ -230,7 +230,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='26 Dec 2026, 1:20 PM';
+const VERSION='26 Dec 2026, 2:47 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -1801,6 +1801,7 @@ function liveTick(){
   if(!LV)return;
   const t0=performance.now();
   if(LV.video&&LV.state==='calib'&&LV.calPts&&LV.calPts.length&&(LV.tick=(LV.tick||0)+1)%2===0){calibFollow();if(LV.tick%8===0)calibWire()}
+  if(LV.testing)return; /* it starts again when the light test is done */
   if(LV.video&&!cam&&(LV.state==='watch'||LV.state==='pull'||LV.state==='review')){
     const raw=grab();let g=raw;LV.raw=raw;
     /* line this picture up with the reference so wobble doesn't look like movement */
@@ -2952,7 +2953,7 @@ function liveUI(){
     needcal:'Line Oche up with your board to start. Keep the phone on a stand so it doesn’t move.',
     watch:!LV.ref?'Learning the board. Carry on as normal.':LV.cand||LV.mcand?'Dart seen…':`Watching. Throw dart ${LV.darts.length+1}.`,
     pull:LV.extra?'Saw another dart. If one of these wasn’t thrown, tap Not thrown.':'Visit scored. Pull your darts out – Oche resets when the board is clear.'};
-  m.textContent=(S.g.done?(g.type==='practice'?'Practice complete.'+(LV.state==='pull'?' Pull your darts out before going again.':''):'Game shot! Close the camera to see the match stats.'):(msgs[LV.state]||''))+(S.cfg.dbg?' · Recording test data':'')+(REC.mr?' · ● Recording video':'');
+  m.textContent=LV.testing?'Light test: taking pictures of the board. This takes a few seconds.':(S.g.done?(g.type==='practice'?'Practice complete.'+(LV.state==='pull'?' Pull your darts out before going again.':''):'Game shot! Close the camera to see the match stats.'):(msgs[LV.state]||''))+(S.cfg.dbg?' · Recording test data':'')+(REC.mr?' · ● Recording video':'');
   const fixable=camValid(),w=LV.darts.length?'cur':(fixable&&LV.lastV&&LV.lastV.length?'prev':null);
   const arr=w==='cur'?LV.darts:w==='prev'?LV.lastV:[],ss=liveScores(arr),st=ss.reduce((a,d)=>a+dval(d),0);
   const chips=arr.length?`<div class="chips">${w==='prev'?'<span class="lab">Last visit</span>':''}${ss.map((d,i)=>`<button class="chip${arr[i].flag?' flag':''}" data-l="pick" data-w="${w}" data-v="${i}" aria-label="Change ${d.l}">${d.l}</button>`).join('')}<span class="chip ctot">= ${st}</span></div>${fixable?'<p class="lstat">Tap a dart to change it or take it off.</p>':''}`:'';
@@ -2970,6 +2971,7 @@ function liveUI(){
     (LV.state==='watch'&&LV.ref&&!S.g.done?`<button data-l="miss">Missed the board</button>`:'')+
     (LV.state==='pull'?`<button data-l="clear">Board’s clear</button>`:'')+
     (!busy&&LV.state!=='needcal'?`<button data-l="cal">Re-line up board</button>`:'')+
+    ((S.cfg.rec||S.cfg.dbg)&&!LV.helper&&(LV.state==='watch'||LV.state==='pull')&&LV.video?`<button data-l="light"${LV.testing?' disabled':''}>Light test</button>`:'')+
     (!LK&&LV.state!=='needcal'&&!busy?`<button data-l="link">Link a second phone</button>`:'')+
     (LK?`<button data-l="unlink">Unlink phone</button>`:'')+
     `<button data-l="close">${S.g.done&&g.type==='practice'?'See results':'Close camera'}</button>`;
@@ -3037,7 +3039,7 @@ function liveSet(w,i,n,m){
   liveSync();
 }
 liveEl.addEventListener('click',e=>{
-  const b=e.target.closest('[data-l]');if(!b||!LV)return;const a=b.dataset.l;
+  const b=e.target.closest('[data-l]');if(!b||!LV)return;const a=b.dataset.l;if(LV.testing&&a!=='close')return;
   if(a==='pick'){LV.pick={w:b.dataset.w,i:+b.dataset.v,mod:1};liveUI();return}
   if(a==='pm'){LV.pick.mod=LV.pick.mod===+b.dataset.v?1:+b.dataset.v;liveUI();return}
   if(a==='pn'){const p=LV.pick;LV.pick=null;if(p.add)liveAddMissed(+b.dataset.v,p.mod);else liveSet(p.w,p.i,+b.dataset.v,p.mod);liveUI();return}
@@ -3064,6 +3066,7 @@ liveEl.addEventListener('click',e=>{
   if(a==='calphoto'){if(!LV.video)return;const img=grabFull();cam={img,w:LV.vw,h:LV.vh,cal:S.cal?S.cal.map(([x,y])=>[x*LV.vw,y*LV.vh]):[],darts:[],max:3,id:Date.now(),step:'cal',calOnly:true,live:true};camOpen();return}
   if(a==='fix'){LV.pick=null;if(camValid())camFix();return}
   if(a==='miss'){if(!S.g.done)liveDart({miss:true});return}
+  if(a==='light')return void lightTest();
   if(a==='clear'){LV.ref=null;if(LV.darts.length)LV.lastV=LV.darts;LV.darts=[];LV.state='watch'}
   liveUI();
 });
@@ -3258,7 +3261,8 @@ function recStart(){
   mr.ondataavailable=e=>{if(e.data&&e.data.size){if(REC.seq===36)recDrop(sid);const id=sid*1000+REC.seq++;DB.tx('readwrite',s=>s.put({id,sid,kind:'chunk',blob:e.data}),'rec')}};
   mr.onstop=()=>{if(REC.sid===sid){recSaveEv();if(REC.mr===mr)REC.mr=null;setTimeout(recCount,500)}};
   try{mr.start(5000)}catch(e){REC.mr=null;return}
-  recEv('start',{oche:VERSION,vw:LV.vw,vh:LV.vh,cal:S.cal,ua:navigator.userAgent,game:S.g?S.g.type:null,board:S.cfg.board});
+  let cp={};try{cp=LV.track.getCapabilities?.()||{}}catch(e){}
+  recEv('start',{caps:camCaps(cp),oche:VERSION,vw:LV.vw,vh:LV.vh,cal:S.cal,ua:navigator.userAgent,game:S.g?S.g.type:null,board:S.cfg.board});
   REC.role='';recRole();
 }
 function recStop(){const mr=REC.mr;if(!mr)return;recEv('stop',{});recSaveEv();try{if(mr.state!=='inactive')mr.stop()}catch(e){}REC.mr=null}
@@ -3324,6 +3328,37 @@ function dbgSave(kind,reason,c,after,extra){
   Promise.all([jpg(c.refImg),jpg(after)]).then(([b,a])=>DBG.put({...meta,before:b,after:a})).then(()=>DBG.trim()).then(dbgCount);
   return id;
 }
+/* ---------- light test ----------
+   Black darts on the black parts of the board differ by only a few shades, and the video loses that. This takes uncompressed pictures of
+   the board at up to three brightness levels, one single picture and one put together from 16, so the developer can see what
+   a brighter picture or more pictures would add. The camera goes back to normal afterwards. */
+async function lightTest(){
+  if(!LV||!LV.track||!S.cal||LV.testing||!(LV.state==='watch'||LV.state==='pull'))return;
+  const L=LV,tr=L.track,set=S.cal.map(p=>p.slice()),wait=ms=>new Promise(r=>setTimeout(r,ms)),here=()=>LV===L&&L.track===tr;
+  let cp={},st={};try{cp=tr.getCapabilities?.()||{};st=tr.getSettings?.()||{}}catch(e){}
+  const c=cp.exposureCompensation,ok=!!(c&&c.max>c.min),was=ok&&st.exposureCompensation!=null?st.exposureCompensation:0;
+  const ev=ok?[...new Set([was,was+1,was+2].map(v=>Math.min(c.max,v)))]:[null],put=v=>tr.applyConstraints({advanced:[{...(L.zcap&&L.zoom?{zoom:L.zoom}:{}),exposureCompensation:v}]});
+  const xs=set.map(p=>p[0]*L.vw),ys=set.map(p=>p[1]*L.vh),m=.35*(Math.max(...xs)-Math.min(...xs)),x0=Math.max(0,Math.floor(Math.min(...xs)-m)),y0=Math.max(0,Math.floor(Math.min(...ys)-m)),
+    w=Math.min(L.vw,Math.ceil(Math.max(...xs)+m))-x0,h=Math.min(L.vh,Math.ceil(Math.max(...ys)+m))-y0;
+  L.testing=true;L.cand=L.mcand=null;clearTimeout(L.timer);liveUI();let n=0;
+  try{
+    const cv=document.createElement('canvas');cv.width=w;cv.height=h;const x=cv.getContext('2d',{willReadFrequently:true}),png=()=>new Promise(r=>cv.toBlob(r,'image/png'));
+    for(const e of ev){
+      if(e!=null&&e!==was)await put(e);if(e!=null)await wait(1200);if(!here())return;
+      const sum=new Uint16Array(w*h*3);let one=null;const N=16;
+      for(let i=0;i<N;i++){x.drawImage(L.video,x0,y0,w,h,0,0,w,h);if(!i)one=await png();const d=x.getImageData(0,0,w,h).data;for(let a=0,b=0;a<d.length;a+=4,b+=3){sum[b]+=d[a];sum[b+1]+=d[a+1];sum[b+2]+=d[a+2]}await wait(45);if(!here())return}
+      /* the put-together picture is saved four times as bright, which keeps the fine steps in the dark parts */
+      const im=x.createImageData(w,h);for(let a=0,b=0;b<sum.length;a+=4,b+=3){for(let q=0;q<3;q++)im.data[a+q]=Math.min(255,Math.round(sum[b+q]*4/N));im.data[a+3]=255}x.putImageData(im,0,0);
+      let now={};try{now=tr.getSettings?.()||{}}catch(q){}
+      await DBG.put({id:Date.now()*1000+n,t:Date.now(),kind:'light',ev:e,frames:N,times:4,box:[x0,y0,w,h],vw:L.vw,vh:L.vh,cal:set,caps:camCaps(cp),set:camCaps(now),darts:L.darts.map(d=>({x:d.x,y:d.y})),...phoneNow(),before:one,after:await png()});n++}
+    recEv('light test',{levels:ev});await DBG.trim();dbgCount();
+  }catch(e){}
+  finally{
+    if(ok)try{await put(was)}catch(e){}
+    if(here()){await wait(ok?900:0);if(here()){L.testing=false;L.pframe=null;L.praw=null;L.set=null;L.still=0;L.lostN=0;liveUI();toast(n?'Light test saved with your test data. Send it from Settings':'The light test didn’t work on this phone');liveTick()}}
+  }
+}
+const camCaps=c=>{const o={};for(const k of['exposureMode','exposureCompensation','exposureTime','iso','brightness','contrast','torch','frameRate','whiteBalanceMode','focusMode','zoom'])if(c&&c[k]!=null)o[k]=c[k];return o};
 async function dbgFiles(){
   const all=await DBG.all();if(!all||!all.length){toast('No test data yet');render();return null}
   const b64=b=>b?new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)}):null;
@@ -3684,6 +3719,7 @@ const INFO=()=>{
   'l:ghost':{n:'Not thrown',d:'Takes off a dart the camera counted that you never threw.'},
   'l:add':{n:'Camera missed a dart',d:'Use this if a dart is in the board but wasn’t scored. It takes a photo and you tap where the point went in.'},
   'l:miss':{n:'Missed the board',d:'Counts a dart that missed the board or bounced off. It scores 0.'},
+  'l:light':{n:'Light test',d:'For helping to improve the camera. Takes a few sharp pictures of your board and darts, some of them brighter, so the developer can see how well dark darts show up. It takes a few seconds and doesn’t change your score. Send it with Send test data in Settings.'},
   'l:clear':{n:'Board’s clear',d:'Tells Oche you’ve pulled all your darts out, if it hasn’t noticed by itself.'},
   'l:link':{n:'Link a second phone',d:'Adds another phone’s camera, watching from a different angle. It helps get scores right.'},
   'l:unlink':{n:'Unlink phone',d:'Disconnects the other phone. This phone carries on scoring.'},
