@@ -230,7 +230,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='26 Dec 2026, 1:38 AM';
+const VERSION='26 Dec 2026, 2:14 AM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -1750,6 +1750,12 @@ function refAfterMove(ref,oc){
     const fx=X-x0,fy=Y-y0,i=y0*pw+x0;o[k]=(ref[i]*(1-fx)+ref[i+1]*fx)*(1-fy)+(ref[i+pw]*(1-fx)+ref[i+pw+1]*fx)*fy}
   return o;
 }
+function foundAgain(raw){
+  const oc=S.cal.map(p=>p.slice());if(!((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack(true))))return;
+  const w=refAfterMove(LV.ref,oc);LV.dispT=null;LV.off=null;LV.cand=LV.mcand=null;
+  if(w){LV.ref=w;LV.hiPrev=hiAfterMove(LV.hiPrev,oc)}else{LV.ref=raw;LV.hiPrev=grabHi()}
+  LV.pframe=null;LV.set=null;LV.still=0;LV.moved=true;liveDraw();
+}
 function hiAfterMove(hp,oc){
   if(!hp)return null;const{pw,ph}=LV,Ho=solveH(CALB,oc.map(([x,y])=>[x*pw,y*ph])),Hn=solveH(CALB,S.cal.map(([x,y])=>[x*pw,y*ph]));if(!Ho||!Hn)return null;
   const a=ap(Ho,[0,0]),b=ap(Hn,[0,0]);return{...hp,off:[hp.off[0]-(b[0]-a[0]),hp.off[1]-(b[1]-a[1])]};
@@ -1800,7 +1806,7 @@ function liveTick(){
     /* line this picture up with the reference so wobble doesn't look like movement */
     LV.slack=null;if(LV.ref){const t=regShift(raw,LV.ref,LV.off);if(t){if(Math.hypot(t[0],t[1])>.15){g=shiftImg(raw,t,LV.ref);LV.slack=slackFor(LV.ref)}const o=LV.off||[0,0];LV.off=t;if(Math.hypot(t[0]-o[0],t[1]-o[1])>.3)liveDraw()}else LV.off=null}else{g=lookStart(raw);if(LV.rb&&LV.rb.fresh)LV.pframe=null}
     if(LV.pframe){
-      const mv=motion(g,LV.pframe);settle(g,LV.pframe);handSeen(mv);lookFill(g);afterHand(g);
+      const mv=motion(g,LV.pframe);settle(g,LV.pframe);handSeen(mv);lookFill(g);afterHand(g);boardClear(g);
       if(LV.mcand&&(LV.mcand.age=(LV.mcand.age||0)+1)>=4&&LV.handN<1&&heldFor([...LV.mcand.set])>=3)liveMissConfirm(g);
       if(LV.cand){LV.cand.age=(LV.cand.age||0)+1;if(mv<=Math.max(12,LV.area*.0015)&&!LV.cand.hi&&LV.cand.age>=HIAGE)LV.cand.hi=grabHi()}
       if(mv>Math.max(12,LV.area*.0015)){LV.still=0;if(!LV.cand)liveEarly(g);if(LV.cand&&LV.cand.age>=AGE)liveConfirm(g,true);if(!LV.cand&&!LV.mcand&&(LV.mvTick=(LV.mvTick||0)+1)%2===0)wireDisp();if(!LV.burst)LV.burst={t0:Date.now(),max:mv};else LV.burst.max=Math.max(LV.burst.max,mv);LV.moved=true}
@@ -1819,6 +1825,8 @@ function liveTick(){
       }
     }
     LV.pframe=g;
+    if(LV.ref&&(!LV.off||Math.hypot(LV.off[0],LV.off[1])>7)&&LV.praw&&LV.praw.length===raw.length&&motion(raw,LV.praw)<LV.area*.004){if((LV.lostN=(LV.lostN||0)+1)>=4){LV.lostN=0;foundAgain(raw)}}else LV.lostN=0;
+    LV.praw=raw;
     if(S.cfg.dbg&&LV.ref&&LV.ref!==LV._rs){LV._rs=LV.ref;LV.refImg=grabFull()}
   }
   LV.timer=setTimeout(liveTick,Math.max(20,130-(performance.now()-t0))); /* a look every 130 ms: the work is part of that, or slow phones would score late */
@@ -1868,11 +1876,32 @@ function afterHand(g){
   const q=LV.set,r=LV.ref.slice();for(let i=0;i<g.length;i++)if(q[i]>=3)r[i]=g[i];
   LV.ref=r;LV.hiPrev=grabHi();
 }
+/* A quick player's next dart lands 2 seconds after the last ones came out. So the wait ends as soon as the darts are out, the hand
+   has gone and the board has settled: that is the bare board, and whatever changes from here on was thrown. */
+function boardClear(g){
+  if(!LV.ref||LV.hole||LV.cand||LV.mcand||LV.helper||LV.state!=='watch'||LV.darts.length||!handJust()){LV.quiet=0;return}
+  const q=LV.set,M=LV.dmask;let n=0;for(let i=0;i<g.length;i++)if(M[i]&&q[i]<3)n++;
+  if(n>LV.area*.004){LV.quiet=0;return}
+  if((LV.quiet=(LV.quiet||0)+1)>=2){LV.quiet=0;LV.tHand=0;LV.ref=g.slice();LV.hiPrev=grabHi()}
+}
 /* nobody can pull darts, walk back and throw within 3 seconds */
 const handJust=()=>!!LV.tHand&&Date.now()-LV.tHand<3000;
+/* the picture of the bare board from before the visit, moved along if the phone has slipped since */
+function cleanNow(){
+  const c=LV.clean,o=LV.cleanCal;if(!c||!o)return c;const{pw,ph}=LV,far=q=>Math.max(...S.cal.map((p,i)=>Math.hypot((p[0]-q[i][0])*pw,(p[1]-q[i][1])*ph)));
+  if(far(o)<1)return c;
+  if(!LV.cleanW||far(LV.cleanW.cal)>.7)LV.cleanW={cal:S.cal.map(p=>p.slice()),g:refAfterMove(c,o)||c};
+  return LV.cleanW.g;
+}
+/* does the board look as it did before the visit's first dart? The phone may have moved a little since */
+function isBare(g){
+  const c=cleanNow();if(!c||c.length!==g.length)return false;
+  const t=regShift(g,c,null),sl=LV.slack;if(!t)return false;let h=g;LV.slack=slackFor(c);if(Math.hypot(t[0],t[1])>.15)h=shiftImg(g,t,c);
+  const n=changed(h,c,LV.dmask).length;LV.slack=sl;return n<LV.area*.0015;
+}
 /* is this change a dart coming out? The spot then looks like it did before the visit's first dart, and didn't until now. */
 function isRemoval(pts,g){
-  const c=LV.clean,f=LV.ref;if(!c||!f||c.length!==g.length||!pts.length)return false;
+  const c=cleanNow(),f=LV.ref;if(!c||!f||c.length!==g.length||!pts.length)return false;
   const T=thr()*.8,a=meanShift(g,c),b=meanShift(f,c);let n=0;
   for(const j of pts)if(Math.abs(g[j]-c[j]-a)<=T&&Math.abs(f[j]-c[j]-b)>T)n++;
   return n>=pts.length*.6;
@@ -1880,7 +1909,7 @@ function isRemoval(pts,g){
 /* is something new here that wasn't on the bare board? A dart landing across another one (and pushing it aside) changes the
    first dart's spot just as a pull-out does, but it adds to the board instead of clearing it */
 function adds(pts,g){
-  const c=LV.clean,f=LV.ref;if(!c||!f||c.length!==g.length||!pts.length)return false;
+  const c=cleanNow(),f=LV.ref;if(!c||!f||c.length!==g.length||!pts.length)return false;
   const T=thr()*.8,a=meanShift(g,c),b=meanShift(f,c);let n=0;for(const j of pts)if(Math.abs(g[j]-c[j]-a)>T&&Math.abs(f[j]-c[j]-b)<=T)n++;
   return n>=pts.length*.4;
 }
@@ -1988,7 +2017,7 @@ function liveStable(g,again){
   /* darts being pulled out before the visit is over */
   /* a "new dart" right where a scored one already is, with that dart's picture changed: it's being pulled out */
   const tipNear=!!(sh&&sh.tip)&&nearDart(sh.tip);
-  const nb=boardDarts(),pulled=nb>0&&!(n<=A*.08&&adds(pts,g))&&(dartsCovered(pts,.8)>=Math.min(2,nb)||n>A*.2||((tipNear||LV.handPull)&&dartsCovered(pts,.6)>=1)); /* one dart clearly gone after a hand at the board is enough */
+  const nb=boardDarts(),pulled=nb>0&&(LV.handPull&&(isBare(g)||dartsCovered(pts,.8)>=1&&isRemoval(sh&&sh.ok?sh.sel:pts,g))||!(n<=A*.08&&adds(pts,g))&&(dartsCovered(pts,.8)>=Math.min(2,nb)||n>A*.2||((tipNear||LV.handPull)&&dartsCovered(pts,.6)>=1))); /* one dart clearly gone after a hand at the board is enough */
   /* a hand has only just left: what changed is a dart taken out or straightened, not one thrown */
   if(n<=A*.08&&!pulled&&(handJust()||isRemoval(sh&&sh.ok?sh.sel:pts,g))){LV.ref=g;LV.hiPrev=grabHi();liveUI();return}
   if(n<=A*.08&&!pulled&&sh&&sameDart(sh)){LV.ref=g;LV.hiPrev=grabHi();liveUI();return}
@@ -2366,7 +2395,7 @@ function liveDart(pos){
   LV.handPull=false;LV.extra=null;LV.relined=false;
   /* the visit on show is over: this dart is the first of the next one, never a fourth */
   if(LV.darts.length&&liveEnded()&&!g.done){LV.lastV=LV.darts;LV.darts=[]}
-  if(!LV.darts.length){if(pos.pre)LV.clean=pos.pre;
+  if(!LV.darts.length){if(pos.pre){LV.clean=pos.pre;LV.cleanCal=S.cal.map(p=>p.slice());LV.cleanW=null}
     /* keep the visit just finished, so it can still be put right after the next one has started */
     LV.past=camValid()&&LV.lastV&&LV.lastV.length&&lastCam.n?{cam:lastCam,darts:LV.lastV.map((d,i)=>lastCam.ds[i]?{...d,over:lastCam.ds[i]}:d),end:UN,id:LV.id,v0:LV.v0,max0:LV.max0}:null;LV.v0=UN;LV.max0=liveMax();LV.vn=g.vn;LV.id=Date.now();LV.lastV=null;LV.pick=null}
   LV.darts.push(pos);
