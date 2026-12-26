@@ -230,7 +230,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='26 Dec 2026, 3:32 AM';
+const VERSION='26 Dec 2026, 1:20 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -1807,6 +1807,7 @@ function liveTick(){
     LV.slack=null;if(LV.ref){const t=regShift(raw,LV.ref,LV.off);if(t){if(Math.hypot(t[0],t[1])>.15){g=shiftImg(raw,t,LV.ref);LV.slack=slackFor(LV.ref)}const o=LV.off||[0,0];LV.off=t;if(Math.hypot(t[0]-o[0],t[1]-o[1])>.3)liveDraw()}else LV.off=null}else{g=lookStart(raw);if(LV.rb&&LV.rb.fresh)LV.pframe=null}
     if(LV.pframe){
       const mv=motion(g,LV.pframe);settle(g,LV.pframe);handSeen(mv);lookFill(g);afterHand(g);boardClear(g);
+      if(LV.mcand&&!LV.mcand.board&&LV.handN<1){const c=LV.mcand;let n=0;for(const j of changedIn(g,c.ref,LV.omask))if(c.set.has(j))n++;if(n<c.n*.5&&(c.gone=(c.gone||0)+1)>=2){LV.mcand=null;LV.still=Math.max(LV.still,4)}}
       if(LV.mcand&&(LV.mcand.age=(LV.mcand.age||0)+1)>=4&&LV.handN<1&&heldFor([...LV.mcand.set])>=3)liveMissConfirm(g);
       if(LV.cand){LV.cand.age=(LV.cand.age||0)+1;if(mv<=Math.max(12,LV.area*.0015)&&!LV.cand.hi&&LV.cand.age>=HIAGE)LV.cand.hi=grabHi()}
       if(mv>Math.max(12,LV.area*.0015)){LV.still=0;if(!LV.cand)liveEarly(g);if(LV.cand&&LV.cand.age>=AGE)liveConfirm(g,true);if(!LV.cand&&!LV.mcand&&(LV.mvTick=(LV.mvTick||0)+1)%2===0)wireDisp();if(!LV.burst)LV.burst={t0:Date.now(),max:mv};else LV.burst.max=Math.max(LV.burst.max,mv);LV.moved=true}
@@ -1974,7 +1975,7 @@ function liveStable(g,again){
     if(again)LV.ref=g;
     if(!LV.cand)LV.hiPrev=grabHi();
     if(!LV.helper&&LV.state==='watch'&&!S.g.done&&LV.omask){
-      const op=changedIn(g,LV.ref,LV.omask);
+      const op=besideBoard(g);
       /* just after the darts came out the player is still walking back: no dart can have been thrown yet */
       if(handJust()||LV.tPull&&Date.now()-LV.tPull<4000){if(again)LV.ref=g;liveUI();return}
       if(op.length>=A*.0015&&ownFlight(op)){if(!LV.cand){LV.ref=g;LV.hiPrev=grabHi()}liveUI();return}
@@ -1991,7 +1992,7 @@ function liveStable(g,again){
     if(m>=A*.0012&&m<=A*.08){const s2=dartPick(op);if(s2&&s2.ok){sh=s2;pts=op;n=m}}}
   /* the phone moved? re-find the board. A dart landing shakes the phone too, so the old picture is moved to match
      the new view and the dart is looked for again, rather than being lost with the old picture. */
-  if(!again&&n>A*.01&&!(sh&&sh.ok)){
+  if(!again&&n>A*.01&&(!(sh&&sh.ok)||LV.state==='pull'&&!LV.handPull&&!isRemoval(pts,g))){
     const oc=S.cal.map(p=>p.slice());
     if((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack(true))){
       LV.dispT=null;const w=LV.raw?refAfterMove(LV.ref,oc):null;
@@ -2002,7 +2003,7 @@ function liveStable(g,again){
         return liveStable(g2,true)}
       LV.ref=LV.raw||g;LV.off=null;LV.hiPrev=grabHi();liveUI();return}
   }
-  const k=fellOut(g,pts);
+  const k=LV.handPull||handJust()||LV.handN>=1?-1:fellOut(g,pts); /* with a hand there, a dart that goes is being pulled out */
   if(k>=0){
     if(LV.helper){LV.darts[k].out=true;linkSend({t:'out',b:ap(LV.Hf,[LV.darts[k].x,LV.darts[k].y])})}else liveOut(k);
     LV.ref=g;liveUI();return}
@@ -2326,6 +2327,19 @@ function refImgPatch(spots){
   x.beginPath();for(const j of spots)x.rect((j%LV.pw)*s-.5,(j/LV.pw|0)*s-.5,s+1,s+1);x.clip();x.drawImage(LV.video,0,0);LV.refImg=c;LV._rs=LV.ref;
 }
 /* a dart in the surround or wall: count a miss if it's still there half a second later */
+/* what changed beside the board, without long thin streaks lying across the way darts point: that is daylight past a blind
+   or a shadow, not a dart */
+function besideBoard(g){
+  const pw=LV.pw,all=changedIn(g,LV.ref,LV.omask),left=new Set(all),pts=[];let big=0;
+  for(const s of all){if(!left.delete(s))continue;const c=[s];
+    for(let i=0;i<c.length;i++)for(const k of[c[i]-1,c[i]+1,c[i]-pw,c[i]+pw])if(left.delete(k))c.push(k);
+    let mx=0,my=0,xx=0,yy=0,xy=0;for(const j of c){mx+=j%pw;my+=j/pw|0}mx/=c.length;my/=c.length;
+    for(const j of c){const x=j%pw-mx,y=(j/pw|0)-my;xx+=x*x;yy+=y*y;xy+=x*y}
+    const m=(xx+yy)/2,d=Math.hypot((xx-yy)/2,xy),slim=Math.sqrt((m+d)/Math.max(m-d,c.length*.08)),a=Math.atan2(2*xy,xx-yy)/2,u=dartDir(mx,my);
+    if(slim>(u&&u[2]>=6?3:5)&&!(u&&Math.abs(Math.cos(a)*u[0]+Math.sin(a)*u[1])>.6))continue;
+    for(const j of c)pts.push(j);big=Math.max(big,c.length)}
+  pts.big=big;return pts;
+}
 function changedIn(g,ref,m){
   const{pw,ph}=LV,sh=meanShift(g,ref),T=thr(),N=pw*ph,b=new Uint8Array(N);
   const sl=LV.slack;for(let i=0;i<N;i++)if(m[i]&&Math.abs(g[i]-ref[i]-sh)>T+(sl?sl[i]:0))b[i]=1;
@@ -2338,7 +2352,7 @@ function changedIn(g,ref,m){
 /* has something appeared beside the board without much moving on the board itself? */
 function offBoard(g){
   if(!LV.ref||!LV.omask||LV.helper||LV.state!=='watch'||S.g.done)return false;
-  const op=changedIn(g,LV.ref,LV.omask);return op.length>=LV.area*.003&&op.big>=op.length*.45;
+  const op=besideBoard(g);return op.length>=LV.area*.003&&op.big>=op.length*.45;
 }
 function liveMissConfirm(g){
   const c=LV.mcand;LV.mcand=null;if(!c||S.g.done)return;
