@@ -230,7 +230,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='26 Dec 2026, 2:47 PM';
+const VERSION='26 Dec 2026, 10:46 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -1400,12 +1400,22 @@ async function camAttach(s){
   LV.video=v;LV.track=s.getVideoTracks()[0];
   let cp={};try{cp=LV.track.getCapabilities?.()||{}}catch(e){}
   LV.zcap=cp.zoom&&cp.zoom.max>cp.zoom.min?cp.zoom:null;try{LV.zoom=LV.track.getSettings?.().zoom}catch(e){}
+  await camBright(cp);if(!LV)return;
   if(LV.zcap&&S.cfg.zoom)await camZoom(S.cfg.zoom,true);
   else if(LV.zcap&&LV.zcap.max>=1.2&&LV.zcap.min<=1.2){S.cal=null;await camZoom(1.2,true)} /* default 1.2×: the board fills more of the picture; any old line-up was at another zoom */
 }
+/* Black darts on the black beds differ by only a few shades at the phone's own brightness, so film one step brighter if the phone can.
+   toneD then darkens the light parts again in every picture Oche reads (the point finder learnt from normal pictures); the dark parts stay bright. */
+async function camBright(cp){
+  const L=LV,c=cp.exposureCompensation;L.ev=0;if(!c||!(c.max>=.9))return;
+  try{await L.track.applyConstraints({advanced:[{exposureCompensation:1}]});L.ev=(L.track.getSettings?.()||{}).exposureCompensation>.8?1:0}catch(e){}
+}
+const TONE=(()=>{const P=[[0,0],[14,16],[33,35],[44,43],[84,70],[139,113],[189,150],[228,184],[252,215],[255,235]],t=new Uint8ClampedArray(256);
+  for(let i=1,k=1;i<256;i++){while(P[k][0]<i)k++;const[a,b]=P[k-1],[c,d]=P[k];t[i]=Math.round(b+(d-b)*(i-a)/(c-a))}return t})();
+function toneD(d){if(LV&&LV.ev>0)for(let i=0;i<d.length;i+=4){d[i]=TONE[d[i]];d[i+1]=TONE[d[i+1]];d[i+2]=TONE[d[i+2]]}return d}
 async function camZoom(z,quiet){
   const c=LV&&LV.zcap;if(!c)return;z=Math.max(c.min,Math.min(c.max,z));
-  try{await LV.track.applyConstraints({advanced:[{zoom:z}]});LV.zoom=z;S.cfg.zoom=z;persist()}catch(e){if(!quiet)toast('Couldn’t change the zoom')}
+  try{await LV.track.applyConstraints({advanced:[{zoom:z,...(LV.ev?{exposureCompensation:LV.ev}:{})}]});LV.zoom=z;S.cfg.zoom=z;persist()}catch(e){if(!quiet)toast('Couldn’t change the zoom')}
 }
 async function camFlip(){
   if(!LV||!LV.stream)return;const old=S.cfg.face||'environment',nf=old==='user'?'environment':'user';
@@ -1456,7 +1466,7 @@ function tgrab(){
   const th=Math.round(TW*LV.vh/LV.vw);
   if(!LV.tcv||LV.tcv.height!==th){LV.tcv=document.createElement('canvas');LV.tcv.width=TW;LV.tcv.height=th;LV.tcx=LV.tcv.getContext('2d',{willReadFrequently:true})}
   LV.th=th;LV.tcx.drawImage(LV.video,0,0,TW,th);
-  const d=LV.tcx.getImageData(0,0,TW,th).data,g=new Float32Array(TW*th);
+  const d=toneD(LV.tcx.getImageData(0,0,TW,th).data),g=new Float32Array(TW*th);
   for(let i=0,j=0;i<g.length;i++,j+=4)g[i]=(d[j]*3+d[j+1]*6+d[j+2])/10;
   return g;
 }
@@ -1527,7 +1537,7 @@ function trkCheck(){
 function grab(){return grabFrom(LV.video)}
 function grabFrom(im){
   const{cx,pw,ph}=LV;cx.drawImage(im,0,0,pw,ph);
-  const d=cx.getImageData(0,0,pw,ph).data,g=new Uint8Array(pw*ph);
+  const d=toneD(cx.getImageData(0,0,pw,ph).data),g=new Uint8Array(pw*ph);
   for(let i=0,j=0;i<g.length;i++,j+=4)g[i]=(d[j]*3+d[j+1]*6+d[j+2])/10;
   return g;
 }
@@ -2050,7 +2060,7 @@ function liveStable(g,again){
    barrel ends – short of where the dart actually went in. Look on along the dart in a sharper picture for the point. */
 function grabHi(){if(!LV||!LV.video)return null;const w=Math.min(LV.vh>LV.vw?1080:1280,LV.vw),h=Math.round(w*LV.vh/LV.vw),cv=LV.hiCv||(LV.hiCv=document.createElement('canvas'));
   if(cv.width!==w||cv.height!==h||!LV.hiCx){cv.width=w;cv.height=h;LV.hiCx=cv.getContext('2d',{willReadFrequently:true})}
-  try{LV.hiCx.drawImage(LV.video,0,0,w,h);return{d:LV.hiCx.getImageData(0,0,w,h).data,W:w,Hh:h,off:LV.off?LV.off.slice():[0,0]}}catch(e){return null}}
+  try{LV.hiCx.drawImage(LV.video,0,0,w,h);return{d:toneD(LV.hiCx.getImageData(0,0,w,h).data),W:w,Hh:h,off:LV.off?LV.off.slice():[0,0]}}catch(e){return null}}
 function extendTip(A,B,W,Hh,tip,ax,maxL,offA,offB){
   const px=(I,o,x,y,c)=>{x+=o[0];y+=o[1];const x0=Math.floor(x),y0=Math.floor(y);if(x0<0||y0<0||x0>=W-1||y0>=Hh-1)return NaN;const fx=x-x0,fy=y-y0,i=(y0*W+x0)*4+c;return(I[i]*(1-fx)+I[i+4]*fx)*(1-fy)+(I[i+W*4]*(1-fx)+I[i+W*4+4]*fx)*fy};
   const dv=(x,y)=>{let m=0;for(let c=0;c<3;c++){const v=Math.abs(px(A,offA,x,y,c)-px(B,offB,x,y,c));if(!(v>=0))return NaN;if(v>m)m=v}return m};
@@ -2772,7 +2782,7 @@ function rectify(ell){
 }
 /* the board's ring colours: 1 / 2 = the two ring colours (2 = dark parts when the rings only have one colour) */
 function ringCls(){
-  tgrab();const W=TW,Hh=LV.th,d=LV.tcx.getImageData(0,0,W,Hh).data,cls=new Uint8Array(W*Hh);
+  tgrab();const W=TW,Hh=LV.th,d=toneD(LV.tcx.getImageData(0,0,W,Hh).data),cls=new Uint8Array(W*Hh);
   /* rings = strongly coloured pixels of any colour; the board's two ring colours are found from the picture
      (red/green, red/black, blue/red ...). Black/white/cream singles are low-saturation and ignored. */
   const hue=new Int16Array(cls.length).fill(-1),hist=new Float64Array(36);
@@ -2818,7 +2828,7 @@ function wireRefineOld(Hb,C,its){
 }
 function hgrab(){const w=Math.min(960,LV.vw),h=Math.round(w*LV.vh/LV.vw),cv=LV.hcv||(LV.hcv=document.createElement('canvas'));
   if(cv.width!==w||cv.height!==h||!LV.hcx){cv.width=w;cv.height=h;LV.hcx=cv.getContext('2d',{willReadFrequently:true})}
-  LV.hcx.drawImage(LV.video,0,0,w,h);return{d:LV.hcx.getImageData(0,0,w,h).data,W:w,Hh:h}}
+  LV.hcx.drawImage(LV.video,0,0,w,h);return{d:toneD(LV.hcx.getImageData(0,0,w,h).data),W:w,Hh:h}}
 function autoFind(){
   if(!LV||!LV.video)return null;
   try{const g=hgrab(),r=autoFind2(g.d,g.W,g.Hh);
@@ -3262,7 +3272,7 @@ function recStart(){
   mr.onstop=()=>{if(REC.sid===sid){recSaveEv();if(REC.mr===mr)REC.mr=null;setTimeout(recCount,500)}};
   try{mr.start(5000)}catch(e){REC.mr=null;return}
   let cp={};try{cp=LV.track.getCapabilities?.()||{}}catch(e){}
-  recEv('start',{caps:camCaps(cp),oche:VERSION,vw:LV.vw,vh:LV.vh,cal:S.cal,ua:navigator.userAgent,game:S.g?S.g.type:null,board:S.cfg.board});
+  recEv('start',{caps:camCaps(cp),ev:LV.ev||0,oche:VERSION,vw:LV.vw,vh:LV.vh,cal:S.cal,ua:navigator.userAgent,game:S.g?S.g.type:null,board:S.cfg.board});
   REC.role='';recRole();
 }
 function recStop(){const mr=REC.mr;if(!mr)return;recEv('stop',{});recSaveEv();try{if(mr.state!=='inactive')mr.stop()}catch(e){}REC.mr=null}
@@ -3324,7 +3334,7 @@ function dbgSave(kind,reason,c,after,extra){
   const step=Math.max(1,Math.ceil(c.pts.length/1500)),blob=[];for(let i=0;i<c.pts.length;i+=step){const j=c.pts[i];blob.push([j%pw,(j/pw|0)])}
   const lbl=c.t&&LV.Hf?hit(ap(LV.Hf,c.t)).l:'';
   const meta={id,t:Date.now(),kind,reason,auto:lbl,final:kind==='dart'?lbl:null,fixed:false,vw:LV.vw,vh:LV.vh,pw,ph:LV.ph,cal:S.cal,tip:c.t,q:c.q,n:c.pts.length,big:c.pts.big||0,area:LV.area,thr:thr(),nz:LV.nz,
-    board:S.cfg.board,game:S.g?S.g.type:null,blob,helper:!!LV.helper,...phoneNow(),moves:LV.moves||0,rej:LV.rej||0,...(extra||{})};
+    board:S.cfg.board,game:S.g?S.g.type:null,blob,helper:!!LV.helper,ev:LV.ev||0,...phoneNow(),moves:LV.moves||0,rej:LV.rej||0,...(extra||{})};
   Promise.all([jpg(c.refImg),jpg(after)]).then(([b,a])=>DBG.put({...meta,before:b,after:a})).then(()=>DBG.trim()).then(dbgCount);
   return id;
 }
@@ -3337,14 +3347,14 @@ async function lightTest(){
   const L=LV,tr=L.track,set=S.cal.map(p=>p.slice()),wait=ms=>new Promise(r=>setTimeout(r,ms)),here=()=>LV===L&&L.track===tr;
   let cp={},st={};try{cp=tr.getCapabilities?.()||{};st=tr.getSettings?.()||{}}catch(e){}
   const c=cp.exposureCompensation,ok=!!(c&&c.max>c.min),was=ok&&st.exposureCompensation!=null?st.exposureCompensation:0;
-  const ev=ok?[...new Set([was,was+1,was+2].map(v=>Math.min(c.max,v)))]:[null],put=v=>tr.applyConstraints({advanced:[{...(L.zcap&&L.zoom?{zoom:L.zoom}:{}),exposureCompensation:v}]});
+  const ev=ok?[...new Set([0,1,2].map(v=>Math.min(c.max,v)))]:[null],put=v=>tr.applyConstraints({advanced:[{...(L.zcap&&L.zoom?{zoom:L.zoom}:{}),exposureCompensation:v}]});
   const xs=set.map(p=>p[0]*L.vw),ys=set.map(p=>p[1]*L.vh),m=.35*(Math.max(...xs)-Math.min(...xs)),x0=Math.max(0,Math.floor(Math.min(...xs)-m)),y0=Math.max(0,Math.floor(Math.min(...ys)-m)),
     w=Math.min(L.vw,Math.ceil(Math.max(...xs)+m))-x0,h=Math.min(L.vh,Math.ceil(Math.max(...ys)+m))-y0;
   L.testing=true;L.cand=L.mcand=null;clearTimeout(L.timer);liveUI();let n=0;
   try{
     const cv=document.createElement('canvas');cv.width=w;cv.height=h;const x=cv.getContext('2d',{willReadFrequently:true}),png=()=>new Promise(r=>cv.toBlob(r,'image/png'));
     for(const e of ev){
-      if(e!=null&&e!==was)await put(e);if(e!=null)await wait(1200);if(!here())return;
+      if(e!=null)await put(e);if(e!=null)await wait(1200);if(!here())return;
       const sum=new Uint16Array(w*h*3);let one=null;const N=16;
       for(let i=0;i<N;i++){x.drawImage(L.video,x0,y0,w,h,0,0,w,h);if(!i)one=await png();const d=x.getImageData(0,0,w,h).data;for(let a=0,b=0;a<d.length;a+=4,b+=3){sum[b]+=d[a];sum[b+1]+=d[a+1];sum[b+2]+=d[a+2]}await wait(45);if(!here())return}
       /* the put-together picture is saved four times as bright, which keeps the fine steps in the dark parts */
