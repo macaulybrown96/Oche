@@ -230,7 +230,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='27 Dec 2026, 1:29 AM';
+const VERSION='27 Dec 2026, 2:07 AM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -2013,13 +2013,13 @@ function liveStable(g,again){
   if(n<A*.0012&&LV.state==='watch')edge=edgeDart(pts,g);
   if(n<A*.0012&&!edge){
     if(again)LV.ref=g;
-    if(!LV.cand)LV.hiPrev=grabHi();
+    const was=LV.hiPrev;if(!LV.cand)LV.hiPrev=grabHi();
     if(!LV.helper&&LV.state==='watch'&&!S.g.done&&LV.omask){
       const op=besideBoard(g);
       /* just after the darts came out the player is still walking back: no dart can have been thrown yet */
       if(handJust()||LV.tPull&&Date.now()-LV.tPull<4000){if(again)LV.ref=g;liveUI();return}
       if(op.length>=A*.0015&&ownFlight(op)){if(!LV.cand){LV.ref=g;LV.hiPrev=grabHi()}liveUI();return}
-      if(op.length>=A*.0015&&op.length<=A*.10&&op.big>=op.length*.45){LV.mcand={set:new Set(op),n:op.length,ref:LV.ref,pts:op,t:null,q:0,refImg:LV.refImg};liveUI();return}
+      if(op.length>=A*.0015&&op.length<=A*.10&&op.big>=op.length*.45){LV.mcand={was,set:new Set(op),n:op.length,ref:LV.ref,pts:op,t:null,q:0,refImg:LV.refImg};liveUI();return}
       const b=LV.lastBurst;LV.lastBurst=null;
       if(S.cfg.bounce&&b&&b.dur>=60&&b.dur<=900&&b.max<A*.04&&LV.darts.length<liveMax()){liveDart({miss:true,auto:true,flag:true});toast('Bounce-out? Counted as a miss – tap it to change');return}
     }
@@ -2394,15 +2394,34 @@ function offBoard(g){
   if(!LV.ref||!LV.omask||LV.helper||LV.state!=='watch'||S.g.done)return false;
   const op=besideBoard(g);return op.length>=LV.area*.003&&op.big>=op.length*.45;
 }
+/* A black barrel over a black part of the board changes nothing, so a dart whose flight hangs over the edge can look like one beside
+   the board. Before calling it a miss, look along it for a point on the board with the trained finder. */
+function missTip(c,op){
+  const was=c.was||LV.hiPrev,now=grabHi(),pw=LV.pw;if(!was||!now||was.W!==now.W||!op.length)return null;
+  let mx=0,my=0;for(const j of op){mx+=j%pw+.5;my+=(j/pw|0)+.5}mx/=op.length;my/=op.length;const u=dartDir(mx,my);if(!u)return null;
+  const A=op.map(j=>(j%pw+.5)*u[0]+((j/pw|0)+.5)*u[1]).sort((a,b)=>a-b),hi=A[Math.floor(A.length*.98)];let fx=0,fy=0,n=0;
+  for(const j of op){const x=j%pw+.5,y=(j/pw|0)+.5,t=x*u[0]+y*u[1];if(t>=hi-6&&t<=hi+2){fx+=x;fy+=y;n++}}if(!n)return null;const fe=[fx/n,fy/n];
+  const k=now.W/pw,kv=now.W/LV.vw,o=q=>[q.off[0]*k,q.off[1]*k],C=S.cal,mm=Math.hypot((C[1][0]-C[3][0])*pw,(C[1][1]-C[3][1])*LV.ph)/340,L=Math.max(u[2],mm*15),
+    r=tnTip(now,was,[fe[0]*k,fe[1]*k],u,L*k,o(now),o(was),LOOKS);if(!r)return null;
+  const t=[r.t[0]/kv,r.t[1]/kv],b=ap(LV.Hf,t),x=fe[0]-t[0]*kv/k,y=fe[1]-t[1]*kv/k,l=Math.hypot(x,y);
+  return{t,fe,u,conf:r.conf,apart:r.apart,r:Math.hypot(...b),len:l/u[2]/dartLen(fe),cos:(x*u[0]+y*u[1])/l,l:hit(b).l,edge:Math.min(fe[0],fe[1],pw-fe[0],LV.ph-fe[1])<u[2]*.35,was,now};
+}
 function liveMissConfirm(g){
   /* the phone has slipped a little: line up again first, a real miss will still be there */
   if(LV.mcand&&LV.off&&Math.hypot(LV.off[0],LV.off[1])>1.5&&LV.raw){const o=S.cal;foundAgain(LV.raw);if(S.cal!==o){LV.mcand=null;return}}
   const c=LV.mcand;LV.mcand=null;if(!c||S.g.done)return;
   const op=c.board?changed(g,c.ref,LV.dmask):changedIn(g,c.ref,LV.omask);if(c.board&&LV.omask)op.push(...changedIn(g,c.ref,LV.omask));let ov=0;for(const j of new Set(op))if(c.set.has(j))ov++;
   if(ov<c.n*.6){if(changed(g,LV.ref,LV.dmask).length<LV.area*.0015)LV.ref=g;else LV.more=true;liveUI();return}
-  const id=c.pts?dbgSave('dart',c.board?'tip off the board':'in the surround',{pts:c.pts,t:c.t,q:c.q,refImg:c.refImg},grabFull(),{auto:'Miss',final:'Miss'}):null;
+  const m=c.pts&&c.pts.length?missTip(c,c.pts):null;/*NXLOG*/
+  const hitB=m&&m.conf>=.5&&m.apart<1&&m.r<=R.do&&m.len>.65&&m.len<1.35&&m.cos>.85&&!nearDart(m.t);
+  const id=c.pts&&hitB?dbgSave('dart','seen past the edge',{pts:c.pts,t:m.t,q:1,refImg:c.refImg},grabFull()):c.pts?dbgSave('dart',c.board?'tip off the board':'in the surround',{pts:c.pts,t:c.t,q:c.q,refImg:c.refImg},grabFull(),{auto:'Miss',final:'Miss'}):null;
   const all=c.pts?changed(g,LV.ref,LV.dmask):[],rest=c.pts?othersThan({pts:c.pts},all):null;
   if(rest){const mine=grow(c.pts,2);for(const j of rest)mine.delete(j);refPatch(LV.ref,mine,g);if(LV.hiPrev)hiBlend(LV.hiPrev,grabHi(),mine);refImgPatch(mine);LV.more=true}else LV.ref=g;
+  if(hitB){
+    if(!rest&&m.now)LV.hiPrev=m.now;const geo={fe:m.fe,u:m.u,edge:m.edge,ext:0},d={t:m.t,geo,pts:c.pts};
+    if(id){LV.geo=LV.geo||{};LV.geo[id]={...geo,pw:LV.pw,vw:LV.vw}}
+    LV.lastC={at:Date.now(),t:m.t.slice(),u:lieOf(d),n:c.pts.length,near:grow(c.pts,2),ext:0};
+    localDart({x:m.t[0],y:m.t[1],blob:c.pts,set:c.set,pre:c.ref,sure:m.conf,...boardLine(d),dbgId:id},1);liveUI();return}
   liveDart({miss:true,auto:true,dbgId:id});toast('Missed the board – counted as a miss');
 }
 /* A dart fell out if the change sits on one scored dart and that spot now looks like it did before the dart landed. */
