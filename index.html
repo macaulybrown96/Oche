@@ -230,7 +230,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='26 Dec 2026, 10:46 PM';
+const VERSION='27 Dec 2026, 1:29 AM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -1403,6 +1403,7 @@ async function camAttach(s){
   await camBright(cp);if(!LV)return;
   if(LV.zcap&&S.cfg.zoom)await camZoom(S.cfg.zoom,true);
   else if(LV.zcap&&LV.zcap.max>=1.2&&LV.zcap.min<=1.2){S.cal=null;await camZoom(1.2,true)} /* default 1.2×: the board fills more of the picture; any old line-up was at another zoom */
+  if(LV&&LV.ev)LV.evT=Date.now()+1300;
 }
 /* Black darts on the black beds differ by only a few shades at the phone's own brightness, so film one step brighter if the phone can.
    toneD then darkens the light parts again in every picture Oche reads (the point finder learnt from normal pictures); the dark parts stay bright. */
@@ -1454,7 +1455,7 @@ function livePrep(keep){
   {const dm=new Uint8Array(pw*ph),lim2=(R.do*1.6)**2;for(let y=0;y<ph;y++)for(let x=0;x<pw;x++){const[bx,by]=ap(Hp,[x+.5,y+.5]);if(bx*bx+by*by<lim2)dm[y*pw+x]=1}LV.dmask=dm}
   {const om=new Uint8Array(pw*ph),lo=(R.do*1.08)**2,hi=(R.do*1.75)**2;for(let y=1;y<ph-1;y++)for(let x=1;x<pw-1;x++){const[bx,by]=ap(Hp,[x+.5,y+.5]),q=bx*bx+by*by;if(q>lo&&q<hi)om[y*pw+x]=1}LV.omask=om}
   if(keep)return;
-  LV.ref=null;LV.rb=LV.hole=null;LV.pframe=null;LV.still=0;LV.moved=false;LV.state='watch';LV.cand=null;
+  LV.fitBest=null;LV.fitT=0;LV.ref=null;LV.rb=LV.hole=null;LV.pframe=null;LV.still=0;LV.moved=false;LV.state='watch';LV.cand=null;
   trkInit();
   liveUI();
 }
@@ -1760,8 +1761,36 @@ function refAfterMove(ref,oc){
     const fx=X-x0,fy=Y-y0,i=y0*pw+x0;o[k]=(ref[i]*(1-fx)+ref[i+1]*fx)*(1-fy)+(ref[i+pw]*(1-fx)+ref[i+pw+1]*fx)*fy}
   return o;
 }
+/* ---------- do the lines still fit? ----------
+   When the phone slips by about a bed, the patches and the wires can lock on to the neighbouring wires and look fine. The lines that
+   really fit touch far more wires, so count those now and then (and after every hand at the board). If the count is poor, find the
+   board from scratch and move the lines there, but only if that fits much better. */
+function fitN(cal){
+  try{const C=ringCls(),W=TW,Hh=LV.th,H=solveH(CALB,cal.map(([x,y])=>[x*W,y*Hh])),r=H&&wireRefine(H,C,2);if(!r)return 0;
+    /* the wires found must be where these lines are */
+    return Math.max(...CALB.map((p,i)=>{const q=ap(r.H,p);return Math.hypot(q[0]-cal[i][0]*W,q[1]-cal[i][1]*Hh)}))>8?0:r.n}catch(e){return 0}
+}
+function fitCheck(){
+  if(!S.cal||LV.handN>=1||LV.cand||LV.mcand||Date.now()<(LV.fitT||0))return false;
+  const n=fitN(S.cal),best=LV.fitBest;if(best&&n>=best*.6){if(n>best)LV.fitBest=n;LV.fitT=Date.now()+3000;return false}
+  LV.fitT=Date.now()+(best?4000:3000);
+  const P=autoFind(),w=LV.vw,h=LV.vh;if(!P||!solveH(P,CALB)||!calOrderOK(P)){if(!best)LV.fitBest=n;return false}
+  const oc=S.cal.map(p=>p.slice()),nc=P.map(([x,y])=>[x/w,y/h]),n2=fitN(nc);
+  const D=nc.map((p,i)=>[(p[0]-oc[i][0])*w,(p[1]-oc[i][1])*h]),mx=D.reduce((a,d)=>a+d[0],0)/4,my=D.reduce((a,d)=>a+d[1],0)/4,sz=Math.hypot((oc[0][0]-oc[2][0])*w,(oc[0][1]-oc[2][1])*h)/2;
+  if(Math.max(...D.map(d=>Math.hypot(...d)))<sz*.03){LV.fitBest=n;return false} /* they do fit: it's the light, or darts in the way */
+  if(!best)LV.fitBest=n;
+  /* a slip moves the whole board; if it also seems turned or another size, it's a different line-up and not ours to change */
+  if(n2<Math.max(40,n*1.5,(best||0)*.6)||Math.hypot(mx,my)>sz*.7||Math.max(...D.map(d=>Math.hypot(d[0]-mx,d[1]-my)))>sz*.14)return false;
+  /* does the picture we compare with already show the board in its new place? Then darts seen in it are where they were seen */
+  const now=LV.raw&&LV.ref&&regShift(LV.raw,LV.ref,null),seen=!!now&&motion(shiftImg(LV.raw,now,LV.ref),LV.ref)<LV.area*.06;
+  if(!seen)for(const d of[...LV.darts,...(LV.lastV||[])])if(!d.miss&&d.x!=null){const p=calMap(oc,nc,w,h,[d.x,d.y]);blobMove(d,p[0],p[1])}
+  S.cal=nc;clearTimeout(LV.pT);LV.pT=setTimeout(persist,2000);livePrep(true);trkInit();LV.fitBest=n2;LV.moves=(LV.moves||0)+1;
+  if(seen&&LV.clean&&regShift(LV.raw,LV.clean,null))LV.cleanCal=nc.map(p=>p.slice());LV.cleanW=null;
+  if(!seen){const g=refAfterMove(LV.ref,oc);if(g&&LV.ref){LV.ref=g;LV.hiPrev=hiAfterMove(LV.hiPrev,oc)}else{LV.ref=LV.raw;LV.hiPrev=grabHi()}LV.off=null;LV.set=null;LV.pframe=null;LV.still=0;LV.moved=true}
+  LV.dispT=LV.dispSeed=LV.wtPend=null;recEv('found again',{from:oc,n,n2,seen});liveSync();liveDraw();return true;
+}
 function foundAgain(raw){
-  const oc=S.cal.map(p=>p.slice());if(!((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack(true))))return;
+  const oc=S.cal.map(p=>p.slice());if(!((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack(true)))){fitCheck();return}
   const w=refAfterMove(LV.ref,oc);LV.dispT=null;LV.off=null;LV.cand=LV.mcand=null;
   if(w){LV.ref=w;LV.hiPrev=hiAfterMove(LV.hiPrev,oc)}else{LV.ref=raw;LV.hiPrev=grabHi()}
   LV.pframe=null;LV.set=null;LV.still=0;LV.moved=true;liveDraw();
@@ -1812,7 +1841,7 @@ function liveTick(){
   const t0=performance.now();
   if(LV.video&&LV.state==='calib'&&LV.calPts&&LV.calPts.length&&(LV.tick=(LV.tick||0)+1)%2===0){calibFollow();if(LV.tick%8===0)calibWire()}
   if(LV.testing)return; /* it starts again when the light test is done */
-  if(LV.video&&!cam&&(LV.state==='watch'||LV.state==='pull'||LV.state==='review')){
+  if(LV.video&&!cam&&!(LV.evT>Date.now())&&(LV.state==='watch'||LV.state==='pull'||LV.state==='review')){
     const raw=grab();let g=raw;LV.raw=raw;
     /* line this picture up with the reference so wobble doesn't look like movement */
     LV.slack=null;if(LV.ref){const t=regShift(raw,LV.ref,LV.off);if(t){if(Math.hypot(t[0],t[1])>.15){g=shiftImg(raw,t,LV.ref);LV.slack=slackFor(LV.ref)}const o=LV.off||[0,0];LV.off=t;if(Math.hypot(t[0]-o[0],t[1]-o[1])>.3)liveDraw()}else LV.off=null}else{g=lookStart(raw);if(LV.rb&&LV.rb.fresh)LV.pframe=null}
@@ -1833,7 +1862,7 @@ function liveTick(){
         else if(LV.still>3&&LV.still%4===2&&!LV.mcand&&offBoard(g)){LV.moved=true;LV.still=3;liveStable(g)}
         else if(LV.more&&!LV.mcand&&LV.still<9){liveEarly(g);if(LV.cand&&LV.cand.age>=AGE)liveConfirm(g)}
         else if(LV.more&&LV.still===9&&!LV.mcand){LV.more=false;if(LV.state==='watch'){LV.ref=g;LV.hiPrev=grabHi()}}
-        else if((LV.still===5||(LV.still>8&&LV.still%8===0))&&!LV.cand&&!LV.mcand){if((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack())){LV.ref=grab();g=LV.ref.slice();LV.off=null;LV.hiPrev=grabHi();liveUI()}else if((LV.dispT||LV.dispSeed)&&LV.still>=13){LV.dispT=LV.dispSeed=null;liveDraw()}}
+        else if((LV.still===5||(LV.still>8&&LV.still%8===0))&&!LV.cand&&!LV.mcand){if((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack())){LV.ref=grab();g=LV.ref.slice();LV.off=null;LV.hiPrev=grabHi();liveUI()}else{if((LV.dispT||LV.dispSeed)&&LV.still>=13){LV.dispT=LV.dispSeed=null;liveDraw()}if(LV.ref&&fitCheck())g=LV.pframe||g}}
       }
     }
     LV.pframe=g;
@@ -1879,7 +1908,7 @@ function lookFill(g){
 /* a hand or arm at the board: far more moving than a dart makes, for half a second or so */
 function handSeen(mv){
   LV.handN=mv>LV.area*.04?Math.min(6,(LV.handN||0)+1):Math.max(0,(LV.handN||0)-.5);
-  if(LV.handN>=3){LV.tHand=Date.now();LV.handPull=true}
+  if(LV.handN>=3){LV.tHand=Date.now();LV.fitT=0;LV.handPull=true}
 }
 /* No darts scored yet and a hand has just been at the board: nothing can have been thrown, so what it leaves behind is how the
    board looks now. Learnt spot by spot, or darts left in while lining up would score as they come out if the picture never went still. */
@@ -2366,6 +2395,8 @@ function offBoard(g){
   const op=besideBoard(g);return op.length>=LV.area*.003&&op.big>=op.length*.45;
 }
 function liveMissConfirm(g){
+  /* the phone has slipped a little: line up again first, a real miss will still be there */
+  if(LV.mcand&&LV.off&&Math.hypot(LV.off[0],LV.off[1])>1.5&&LV.raw){const o=S.cal;foundAgain(LV.raw);if(S.cal!==o){LV.mcand=null;return}}
   const c=LV.mcand;LV.mcand=null;if(!c||S.g.done)return;
   const op=c.board?changed(g,c.ref,LV.dmask):changedIn(g,c.ref,LV.omask);if(c.board&&LV.omask)op.push(...changedIn(g,c.ref,LV.omask));let ov=0;for(const j of new Set(op))if(c.set.has(j))ov++;
   if(ov<c.n*.6){if(changed(g,LV.ref,LV.dmask).length<LV.area*.0015)LV.ref=g;else LV.more=true;liveUI();return}
@@ -2565,7 +2596,7 @@ function wireTrack(force){
   let C;try{C=ringCls()}catch(e){return false}
   const W=TW,Hh=LV.th,cal=S.cal.map(([x,y])=>[x*W,y*Hh]),Hb=solveH(CALB,cal);if(!Hb)return false;
   const r=wireRefine(Hb,C,2);
-  if(!r||r.n<16||r.res>2)return false;
+  if(!r||r.n<16||r.res>2||(LV.fitBest&&r.n<LV.fitBest*.5))return false;
   const nc=CALB.map(p=>ap(r.H,p)),mv=Math.max(...nc.map((p,i)=>Math.hypot(p[0]-cal[i][0],p[1]-cal[i][1])));
   if(mv<(force?4:2)||mv>25){LV.wtPend=null;return false}
   /* only move when two looks agree, so a dart or a hand can't drag the lines */
@@ -3269,7 +3300,7 @@ function recStart(){
   /* keep the one before until this one is 3 minutes long, so a quick look at the camera doesn't wipe a whole match */
   recAll().then(a=>{const ids=[...new Set(a.map(r=>r.sid))].filter(x=>x!==sid).sort((x,y)=>y-x);if(ids.length>1)DB.tx('readwrite',st=>{const q=st.openCursor();q.addEventListener('success',()=>{const c=q.result;if(c){if(c.value.sid!==sid&&c.value.sid!==ids[0])c.delete();c.continue()}});return q},'rec')});
   mr.ondataavailable=e=>{if(e.data&&e.data.size){if(REC.seq===36)recDrop(sid);const id=sid*1000+REC.seq++;DB.tx('readwrite',s=>s.put({id,sid,kind:'chunk',blob:e.data}),'rec')}};
-  mr.onstop=()=>{if(REC.sid===sid){recSaveEv();if(REC.mr===mr)REC.mr=null;setTimeout(recCount,500)}};
+  const rt=REC.t0;mr.onstop=()=>{if(performance.now()-rt<5000){if(REC.sid===sid)REC.sid=0;setTimeout(()=>DB.tx('readwrite',st=>{const q=st.openCursor();q.addEventListener('success',()=>{const c=q.result;if(c){if(c.value.sid===sid)c.delete();c.continue()}});return q},'rec').then(recCount),600);return}if(REC.sid===sid){recSaveEv();if(REC.mr===mr)REC.mr=null;setTimeout(recCount,500)}};
   try{mr.start(5000)}catch(e){REC.mr=null;return}
   let cp={};try{cp=LV.track.getCapabilities?.()||{}}catch(e){}
   recEv('start',{caps:camCaps(cp),ev:LV.ev||0,oche:VERSION,vw:LV.vw,vh:LV.vh,cal:S.cal,ua:navigator.userAgent,game:S.g?S.g.type:null,board:S.cfg.board});
