@@ -238,7 +238,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='27 Dec 2026, 11:44 AM';
+const VERSION='27 Dec 2026, 12:42 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -1767,6 +1767,17 @@ function dartsCovered(pts,fr){
 }
 const boardDarts=()=>LV.darts.filter(d=>!d.miss&&!d.out&&!d.off&&d.x!=null).length;
 /* after the board was found again in a new place: the old reference picture moved to match the new view */
+/* the phone slipped a little: carry on from the picture as it is now, unless a dart has landed in it that hasn't been looked at yet */
+function afterSlip(raw,oc){
+  const w=LV.state==='watch'&&refAfterMove(LV.ref,oc);LV.off=null;
+  if(w){const sl=LV.slack;LV.slack=slackFor(w);
+    if(solidOnly(changed(raw,w,LV.dmask)).length>=LV.area*.0025){LV.ref=w;LV.hiPrev=hiAfterMove(LV.hiPrev,oc);LV.moved=true;LV.still=0;return raw}
+    LV.slack=sl}
+  /* working that out takes a moment: a dart can land meanwhile, and must not get into the new picture unseen */
+  const now=grab();
+  if(solidOnly(changed(now,raw,LV.dmask)).length>=LV.area*.0012){LV.ref=raw;LV.hiPrev=hiAfterMove(LV.hiPrev,oc);LV.moved=true;LV.still=0;return raw.slice()}
+  LV.ref=now;LV.hiPrev=grabHi();return now.slice();
+}
 function refAfterMove(ref,oc){
   const{pw,ph}=LV,Ho=solveH(CALB,oc.map(([x,y])=>[x*pw,y*ph])),Hn=LV.Hp;if(!Ho||!Hn||!ref)return null;
   const o=new Uint8Array(pw*ph),raw=LV.raw;
@@ -1876,7 +1887,8 @@ function liveTick(){
         else if(LV.still>3&&LV.still%4===2&&!LV.mcand&&offBoard(g)){LV.moved=true;LV.still=3;liveStable(g)}
         else if(LV.more&&!LV.mcand&&LV.still<9){liveEarly(g);if(LV.cand&&LV.cand.age>=AGE)liveConfirm(g)}
         else if(LV.more&&LV.still===9&&!LV.mcand){LV.more=false;if(LV.state==='watch'){LV.ref=g;LV.hiPrev=grabHi()}}
-        else if((LV.still===5||(LV.still>8&&LV.still%8===0))&&!LV.cand&&!LV.mcand){if((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack())){LV.ref=grab();g=LV.ref.slice();LV.off=null;LV.hiPrev=grabHi();liveUI()}else{if((LV.dispT||LV.dispSeed)&&LV.still>=13){LV.dispT=LV.dispSeed=null;liveDraw()}if(LV.ref&&fitCheck())g=LV.pframe||g}}
+        else if(LV.still>=5&&!LV.mcand&&unseen(g)){LV.moved=true;LV.still=3;liveStable(g)}
+        else if((LV.still===5||(LV.still>8&&LV.still%8===0))&&!LV.cand&&!LV.mcand){const oc=S.cal.map(p=>p.slice());if((LV.tk&&trkCheck())||((!LV.tk||LV.tkFail)&&wireTrack())){g=afterSlip(raw,oc);liveUI()}else{if((LV.dispT||LV.dispSeed)&&LV.still>=13){LV.dispT=LV.dispSeed=null;liveDraw()}if(LV.ref&&fitCheck())g=LV.pframe||g}}
       }
     }
     LV.pframe=g;
@@ -2002,6 +2014,8 @@ const ownFlight=pts=>{const c=LV.lastC;if(!c||Date.now()-c.at>5000||!pts.length)
 function sameDart(sh){
   const c=LV.lastC;if(!c||Date.now()-c.at>1600)return false;
   if(sh.sel.length<c.n*.25)return true; /* far too small to be another dart */
+  /* a whole dart that has only just turned up, when the last one has long stopped moving: another dart in line with it */
+  if(sh.ok&&LV.set&&wholeDart(sh,c.n)&&Date.now()-c.at-med(sh.sel.map(j=>LV.set[j]))*200>=300)return false;
   /* there since the last one landed, but too small next to it: a loose piece of it, or a dart it pushed aside */
   if(heldFor(sh.sel)>=2&&(!wholeDart(sh,c.n)||!apart(sh.sel,c.t,c.u)))return true;
   /* a whole new dart beside the last one, not the last one's edges: as big, and nearly all of it away from the last one */
@@ -2351,7 +2365,7 @@ function wireSnap(t,pic){
 function liveConfirm(g,early){
   const c=LV.cand;LV.cand=null;if(!c)return;
   const pts=changed(g,c.ref,LV.dmask);let ov=0;for(const j of pts)if(c.set.has(j))ov++;
-  if(ov<c.pts.length*.6){LV.rej=(LV.rej||0)+1;dbgSave('rejected','vanished',c,grabFull());if(!early)LV.ref=g;liveUI();return}
+  if(ov<c.pts.length*.6){LV.rej=(LV.rej||0)+1;dbgSave('rejected','vanished',c,grabFull());if(!early&&!(ov>=c.pts.length*.3&&c.ref===LV.ref&&LV.unRef!==LV.ref))LV.ref=g; /* a good part of it is still there: have another look (unseen) */liveUI();return}
   const rest=othersThan(c,pts),clean=c.hi&&(rest||early),hiAll=clean?c.hi:grabHi();let hiNow=hiAll; /* something is moving, maybe the next dart: use the look from a moment ago */
   if(rest&&!clean&&hiAll&&LV.hiPrev){hiNow={...hiAll,d:hiAll.d.slice()};hiBlend(hiNow,LV.hiPrev,rest)} /* leave the other darts out while looking for this one's point */
   if(!c.ray)try{c.t0=c.t;c.t=pointTip(c,hiNow)}catch(e){}
@@ -2428,6 +2442,14 @@ function changedIn(g,ref,m){
 function offBoard(g){
   if(!LV.ref||!LV.omask||LV.helper||LV.state!=='watch'||S.g.done)return false;
   const op=besideBoard(g);return op.length>=LV.area*.003&&op.big>=op.length*.45;
+}
+/* something new has been still on the board for a while and nothing has looked at it: a dart first seen in the air beside the
+   board, or one that was still quivering when it was checked. A few tries for each picture it's compared with. */
+function unseen(g){
+  if(!LV.ref||LV.state!=='watch'||S.g.done||LV.handN>0||handJust())return false;
+  const pts=changed(g,LV.ref).filter(j=>LV.mask[j]);if(pts.length<LV.area*.002||heldFor(pts)<2)return false;
+  if(LV.unRef!==LV.ref){LV.unRef=LV.ref;LV.unN=0}
+  return ++LV.unN<=3;
 }
 /* A black barrel over a black part of the board changes nothing, so a dart whose flight hangs over the edge can look like one beside
    the board. Before calling it a miss, look along it for a point on the board with the trained finder. */
