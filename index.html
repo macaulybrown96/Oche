@@ -230,7 +230,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='27 Dec 2026, 2:07 AM';
+const VERSION='27 Dec 2026, 2:49 AM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -2313,6 +2313,27 @@ function pickTip(c,now){
   if(r.conf<TNMIN||r.apart>TNAPART||Math.hypot(...ap(LV.Hf,t))>R.do+20)return;
   c.t0=c.t;c.t=t;c.how='trained';c.sure=r.conf;
 }
+/* ---------- the wire next to the point ----------
+   The lines fitted over the whole board can be a millimetre or two out in one place, which matters when a point is right beside a wire.
+   So find the real edges of the bed near the point in the picture from before the dart, and shift the point by as much as the lines are out there. */
+function wireSnap(t,pic){
+  if(!pic||!pic.d||!LV.Hf||!LV.Hi)return t;const{d,W,Hh}=pic,kv=W/LV.vw,k=W/LV.pw,ox=pic.off[0]*k,oy=pic.off[1]*k,b=ap(LV.Hf,t),r=Math.hypot(...b),th=Math.atan2(b[0],-b[1]),D=Math.PI/180;
+  /* how far the edge between two beds is from board point p, looking along n; e = places along the edge to look at */
+  const edge=(p,n,a,e)=>{const N=49,C=[0,1,2].map(()=>new Float64Array(N)),v=[[],[],[]];
+    for(let i=0;i<N;i++){const s=-6+i*.25;for(const q of v)q.length=0;
+      for(const z of e){const[x0,y0]=ap(LV.Hi,[p[0]+s*n[0]+z*a[0],p[1]+s*n[1]+z*a[1]]),x=x0*kv+ox,y=y0*kv+oy,xi=Math.floor(x),yi=Math.floor(y);if(xi<0||yi<0||xi>=W-1||yi>=Hh-1)return null;const fx=x-xi,fy=y-yi,j=(yi*W+xi)*4;
+        for(let c=0;c<3;c++)v[c].push((d[j+c]*(1-fx)+d[j+4+c]*fx)*(1-fy)+(d[j+W*4+c]*(1-fx)+d[j+W*4+4+c]*fx)*fy)}
+      for(let c=0;c<3;c++)C[c][i]=med(v[c])}
+    const avg=(c,a,b)=>{let q=0;for(let i=a;i<=b;i++)q+=C[c][i];return q/(b-a+1)},l=[0,1,2].map(c=>avg(c,5,13)),u=[0,1,2].map((c,i)=>avg(c,35,43)-l[i]),m=u[0]**2+u[1]**2+u[2]**2;if(m<1600)return null; /* the two beds look alike here */
+    const f=i=>((C[0][i]-l[0])*u[0]+(C[1][i]-l[1])*u[1]+(C[2][i]-l[2])*u[2])/m;let best=null;
+    for(let i=8;i<40;i++){const p0=f(i),p1=f(i+1);if(p1>p0&&(p0-.5)*(p1-.5)<=0){const x=-6+i*.25+.25*(.5-p0)/(p1-p0);if(best==null||Math.abs(x)<Math.abs(best))best=x}}return best};
+  let q=b;const step=(a,b)=>{const o=[];for(let i=a;i<=b;i++)o.push(i);return o};
+  if(r>18){const w=(9+18*Math.round((th/D-9)/18))*D,a=[Math.sin(w),-Math.cos(w)],n=[Math.cos(w),Math.sin(w)],off=b[0]*n[0]+b[1]*n[1];
+    if(Math.abs(off)<6){const e=step(-22,22).filter(x=>r+x>20&&r+x<R.ti-2||r+x>R.to+2&&r+x<R.di-2);if(e.length>8){const z=edge([a[0]*r,a[1]*r],n,a,e);if(z!=null){const m=Math.max(-2.5,Math.min(2.5,z));q=[q[0]-n[0]*m,q[1]-n[1]*m]}}}}
+  const g=[R.ti,R.to,R.di,R.do].filter(v=>Math.abs(r-v)<6).sort((x,y)=>Math.abs(r-x)-Math.abs(r-y)),a=[Math.sin(th),-Math.cos(th)],n=[Math.cos(th),Math.sin(th)],c=((th/D-9)%18+18)%18;
+  for(const v of g){const e=step(-16,16).filter(x=>{const w=c+x/v/D;return w>1.5&&w<16.5});if(e.length<=8)continue;const z=edge([a[0]*v,a[1]*v],a,n,e);if(z==null)continue;const m=1-Math.max(-2,Math.min(2,z))/r;q=[q[0]*m,q[1]*m];break}
+  return q===b?t:ap(LV.Hi,q);
+}
 function liveConfirm(g,early){
   const c=LV.cand;LV.cand=null;if(!c)return;
   const pts=changed(g,c.ref,LV.dmask);let ov=0;for(const j of pts)if(c.set.has(j))ov++;
@@ -2321,7 +2342,7 @@ function liveConfirm(g,early){
   if(rest&&!clean&&hiAll&&LV.hiPrev){hiNow={...hiAll,d:hiAll.d.slice()};hiBlend(hiNow,LV.hiPrev,rest)} /* leave the other darts out while looking for this one's point */
   if(!c.ray)try{c.t0=c.t;c.t=pointTip(c,hiNow)}catch(e){}
   try{const q=bestTip(c,hiNow);if(q.how){c.t0=c.t;c.t=q.t;c.how=q.how}if(q.len)S.seenLen=[...(S.seenLen||[]),q.len].slice(-15)}catch(e){}
-  try{pickTip(c,hiNow)}catch(e){}
+  try{pickTip(c,hiNow);if(c.sure){c.t1=c.t;c.t=wireSnap(c.t,LV.hiPrev)}}catch(e){}
   const mine=rest?dartArea(c,rest):null;if(hiAll){if(rest&&!clean&&LV.hiPrev)hiBlend(LV.hiPrev,hiAll,mine);else LV.hiPrev=hiAll}
   const pos={x:c.t[0],y:c.t[1],blob:c.pts,set:c.set,pre:c.ref,sure:c.sure||0,...boardLine(c),dbgId:dbgSave('dart',c.how?c.how:c.ray?'tip from flight':'',c,grabFull())};
   if(c.geo&&pos.dbgId){LV.geo=LV.geo||{};LV.geo[pos.dbgId]={...c.geo,pw:LV.pw,vw:LV.vw}}
@@ -2403,8 +2424,9 @@ function missTip(c,op){
   for(const j of op){const x=j%pw+.5,y=(j/pw|0)+.5,t=x*u[0]+y*u[1];if(t>=hi-6&&t<=hi+2){fx+=x;fy+=y;n++}}if(!n)return null;const fe=[fx/n,fy/n];
   const k=now.W/pw,kv=now.W/LV.vw,o=q=>[q.off[0]*k,q.off[1]*k],C=S.cal,mm=Math.hypot((C[1][0]-C[3][0])*pw,(C[1][1]-C[3][1])*LV.ph)/340,L=Math.max(u[2],mm*15),
     r=tnTip(now,was,[fe[0]*k,fe[1]*k],u,L*k,o(now),o(was),LOOKS);if(!r)return null;
-  const t=[r.t[0]/kv,r.t[1]/kv],b=ap(LV.Hf,t),x=fe[0]-t[0]*kv/k,y=fe[1]-t[1]*kv/k,l=Math.hypot(x,y);
-  return{t,fe,u,conf:r.conf,apart:r.apart,r:Math.hypot(...b),len:l/u[2]/dartLen(fe),cos:(x*u[0]+y*u[1])/l,l:hit(b).l,edge:Math.min(fe[0],fe[1],pw-fe[0],LV.ph-fe[1])<u[2]*.35,was,now};
+  let t=[r.t[0]/kv,r.t[1]/kv];const b=ap(LV.Hf,t),x=fe[0]-t[0]*kv/k,y=fe[1]-t[1]*kv/k,l=Math.hypot(x,y);
+  if(r.conf>=.5&&Math.hypot(...b)<=R.do)try{t=wireSnap(t,was)}catch(e){}
+  return{t,fe,u,conf:r.conf,apart:r.apart,r:Math.hypot(...b),len:l/u[2]/dartLen(fe),cos:(x*u[0]+y*u[1])/l,l:hit(ap(LV.Hf,t)).l,edge:Math.min(fe[0],fe[1],pw-fe[0],LV.ph-fe[1])<u[2]*.35,was,now};
 }
 function liveMissConfirm(g){
   /* the phone has slipped a little: line up again first, a real miss will still be there */
