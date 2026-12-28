@@ -238,7 +238,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='28 Dec 2026, 2:12 PM';
+const VERSION='28 Dec 2026, 2:54 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -2484,7 +2484,11 @@ function changedIn(g,ref,m){
 /* has something appeared beside the board without much moving on the board itself? */
 function offBoard(g){
   if(!LV.ref||!LV.omask||LV.helper||LV.state!=='watch'||S.g.done)return false;
-  const op=besideBoard(g);return op.length>=LV.area*.003&&op.big>=op.length*.45;
+  const op=besideBoard(g);if(op.length<LV.area*.003)return false;
+  if(op.big>=op.length*.45)return true;
+  /* in several pieces (a patterned flight) that line up as a dart, with hardly anything else changed: not a passing shadow */
+  if(LV.more||heldFor(op)<3)return false;const all=changed(g,LV.ref,LV.dmask);
+  return all.length<=op.length*1.5&&!!edgeDart(all,g);
 }
 /* something new has been still on the board for a while and nothing has looked at it: a dart first seen in the air beside the
    board, or one that was still quivering when it was checked. A few tries for each picture it's compared with. */
