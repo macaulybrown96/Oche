@@ -238,7 +238,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='27 Dec 2026, 11:06 PM';
+const VERSION='28 Dec 2026, 2:12 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -1060,7 +1060,7 @@ function vModal(){
     b=`<h2>Save your ${m.what}</h2><p class="note">It’s a big one, so it comes in ${SAVES.length} files that are small enough to upload. Tap each one to save it, then send them all.</p>
     ${SAVES.map((f,i)=>`<button class="alt" data-a="saveFile" data-v="${i}">${f.done?'✓ Saved: ':''}${f.l} (${mbTxt(f.b.size)})</button>`).join('')}<button class="big" data-a="mx">Done</button>`;
   }else if(m.t==='invite'){
-    b=`<h2>Help test Oche?</h2><p class="note">You’ve been invited to send your camera recordings and test data to Oche’s developer. ${SENDTO}</p><p class="note">Nothing is sent until you tap Send, and you’re asked each time.</p>
+    b=`<h2>Help test Oche?</h2><p class="note">You’ve been invited to send your camera recordings and test data to Oche’s developer. ${SENDTO}</p><p class="note">Nothing is sent until you tap Send, and you’re asked each time. Your name and the time are kept with what you send, so the developer can see who’s helping.</p>
     <h3 class="note">Your first name or a nickname</h3><input data-nm style="width:100%;box-sizing:border-box;font-size:17px;padding:11px 12px;border:1px solid #8886;border-radius:10px;margin-bottom:10px" maxlength="24" autocomplete="off" aria-label="Your first name or a nickname" value="${esc(m.nm)}"><button class="big" data-a="invOk">Join</button><button class="alt" data-a="mx">No thanks</button>`;
   }else if(m.t==='invlink'){
     b=`<h2>Invite link</h2><p class="note">Hold the link to copy it.</p><p style="overflow-wrap:anywhere;user-select:all;-webkit-user-select:all">${esc(m.url)}</p><button class="big" data-a="mx">Done</button>`;
