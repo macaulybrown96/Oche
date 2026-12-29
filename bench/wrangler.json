@@ -1,1 +1,1 @@
-{"name":"oche-relay-test","main":"worker.js","compatibility_date":"2026-12-01","compatibility_flags":["nodejs_compat"],"workers_dev":true,"observability":{"enabled":true},"vars":{"REPO":"macaulybrown96/oche-recordings"}}
+{"name":"oche-relay-test","main":"worker.js","compatibility_date":"2026-12-01","workers_dev":true,"vars":{"REPO":"macaulybrown96/oche-recordings","SITE":"https://macaulybrown96.github.io"}}

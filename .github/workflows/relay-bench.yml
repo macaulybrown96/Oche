@@ -15,8 +15,8 @@ jobs:
         run: |
           CODE=$(openssl rand -hex 20); echo "::add-mask::$CODE"; echo "CODE=$CODE" >> "$GITHUB_ENV"
           id=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id'); echo "::add-mask::$id"; echo "CLOUDFLARE_ACCOUNT_ID=$id" >> "$GITHUB_ENV"; export CLOUDFLARE_ACCOUNT_ID=$id
-          CODE=$CODE jq -n '{GITHUB_TOKEN: env.KEY, CODE: env.CODE}' > "$RUNNER_TEMP/s.json"
-          npx --yes wrangler@4.177.0 deploy --secrets-file "$RUNNER_TEMP/s.json" | tail -4
+          CODE=$CODE jq -n '{GITHUB_TOKEN: env.KEY}' > "$RUNNER_TEMP/s.json"
+          npx --yes wrangler@4.177.0 deploy --var "INVITE_HASH:$(printf %s "$CODE" | sha256sum | cut -d' ' -f1)" --secrets-file "$RUNNER_TEMP/s.json" | tail -4
           echo "URL=https://oche-relay-test.macaulybrown96-9a9.workers.dev" >> "$GITHUB_ENV"
       - name: Measure
         run: |
