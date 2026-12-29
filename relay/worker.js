@@ -2,14 +2,15 @@
    Oche can't hold a GitHub token: anyone could read it out of the page. This holds it instead, and only ever adds files:
    nothing here can list, read, change or delete a recording. The one file it rewrites is the log of who sent what (log.js).
 
-   POST /piece   body {"content":"<base64>","encoding":"base64"}  -> {"sha"}   passed straight on, never held in memory
+   POST /raw     body the bytes of one piece, up to 4 MB                        -> {"sha"}   a third less to send than /piece
+   POST /piece   body {"content":"<base64>","encoding":"base64"}  -> {"sha"}   passed straight on, never held in memory (Oche before 29 Dec 2026, and when /raw fails)
    POST /finish  body {who, kind, stamp, game, phone, pairs, files:[{name,size,pieces:[sha]}]}     -> {"branch"}
    GET  /hello   -> {"ok":true} when the invite code is right
 
    Every upload gets a branch of its own with no history, so deleting the branch really frees the space. */
 import { page } from './log.js';
 
-const MAXPIECE = 15e6, MAXPIECES = 200;
+const MAXPIECE = 15e6, MAXRAW = 4.5e6, MAXPIECES = 500;
 const SHA = /^[0-9a-f]{40}$/, NAME = /^oche-[a-z0-9-]{1,80}\.(webm|mp4|json)$/;
 
 const sha256 = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(v => v.toString(16).padStart(2, '0')).join('');
@@ -53,6 +54,15 @@ export default {
     const path = new URL(req.url).pathname;
     try {
       if (req.method === 'GET' && path === '/hello') return say({ ok: true });
+
+      /* GitHub only takes text, so the bytes are turned into it here. Cloudflare's free plan allows about 10 ms of work a request,
+         which is what 4 MB takes: bigger pieces risk being cut off. */
+      if (req.method === 'POST' && path === '/raw') {
+        const n = +req.headers.get('Content-Length');
+        if (!n || n > MAXRAW) return say({ error: 'size' }, 413);
+        const r = await gh('blobs', '{"encoding":"base64","content":"' + new Uint8Array(await req.arrayBuffer()).toBase64() + '"}');
+        return r.ok ? say({ sha: (await r.json()).sha }) : failed(r);
+      }
 
       if (req.method === 'POST' && path === '/piece') {
         const n = +req.headers.get('Content-Length');
