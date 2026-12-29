@@ -1,0 +1,28 @@
+# Temporary: measures upload speed on a separate test worker, then removes it. Never touches the real one.
+name: Upload speed test
+on: { push: { branches: [relay-bench] } }
+permissions: { contents: read }
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults: { run: { working-directory: bench } }
+    env: { CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}', WRANGLER_SEND_METRICS: 'false' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy the test worker
+        env: { KEY: '${{ secrets.RECORDINGS_KEY }}' }
+        run: |
+          CODE=$(openssl rand -hex 20); echo "::add-mask::$CODE"; echo "CODE=$CODE" >> "$GITHUB_ENV"
+          id=$(curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id'); echo "::add-mask::$id"; echo "CLOUDFLARE_ACCOUNT_ID=$id" >> "$GITHUB_ENV"; export CLOUDFLARE_ACCOUNT_ID=$id
+          CODE=$CODE jq -n '{GITHUB_TOKEN: env.KEY, CODE: env.CODE}' > "$RUNNER_TEMP/s.json"
+          npx --yes wrangler@4.177.0 deploy --secrets-file "$RUNNER_TEMP/s.json" | tail -4
+          echo "URL=https://oche-relay-test.macaulybrown96-9a9.workers.dev" >> "$GITHUB_ENV"
+      - name: Measure
+        run: |
+          sleep 15; (timeout 200 npx --yes wrangler@4.177.0 tail oche-relay-test --format json > "$RUNNER_TEMP/tail.json" 2>/dev/null &) ; sleep 12
+          node bench.mjs; sleep 8
+          echo "cpu ms per request:"; jq -c '[.event.request.url[-7:], .outcome, .cpuTime, .wallTime]' "$RUNNER_TEMP/tail.json" || head -c 600 "$RUNNER_TEMP/tail.json"
+      - name: Remove the test worker
+        if: always()
+        run: npx --yes wrangler@4.177.0 delete --name oche-relay-test --force | tail -2
