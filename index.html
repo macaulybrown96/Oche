@@ -239,7 +239,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='29 Dec 2026, 12:59 AM';
+const VERSION='29 Dec 2026, 1:18 AM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -1492,6 +1492,12 @@ function livePrep(keep){
   /* where a dart can show: the board, plus room for a dart near the edge whose barrel and flight stick out past it */
   {const dm=new Uint8Array(pw*ph),lim2=(R.do*1.6)**2;for(let y=0;y<ph;y++)for(let x=0;x<pw;x++){const[bx,by]=ap(Hp,[x+.5,y+.5]);if(bx*bx+by*by<lim2)dm[y*pw+x]=1}LV.dmask=dm}
   {const om=new Uint8Array(pw*ph),lo=(R.do*1.08)**2,hi=(R.do*1.75)**2;for(let y=1;y<ph-1;y++)for(let x=1;x<pw-1;x++){const[bx,by]=ap(Hp,[x+.5,y+.5]),q=bx*bx+by*by;if(q>lo&&q<hi)om[y*pw+x]=1}LV.omask=om}
+  /* from well to the side a dart sticks out far past the board in the picture: make room for its whole length, flight included */
+  if(boardSlant()>STEEP&&LV.cam){const c=LV.cam,M=LV.dmask,O=LV.omask,lo=(R.do*1.08)**2;
+    for(let Z=20;Z<=170;Z+=15){const q=[];for(let a=0;a<48;a++){const t=a/24*Math.PI,bx=(R.do+20)*Math.sin(t),by=-(R.do+20)*Math.cos(t),P=[0,1,2].map(k=>bx*c.r1[k]+by*c.r2[k]+Z*c.s*c.r3[k]+c.t[k]);if(P[2]>1e-6)q.push([c.f*P[0]/P[2]+c.cx,c.f*P[1]/P[2]+c.cy])}
+      if(q.length<48)break;
+      for(let y=1;y<ph-1;y++){let x0=1e9,x1=-1e9;for(let i=0;i<48;i++){const A=q[i],B=q[(i+1)%48];if(A[1]>y+.5===B[1]>y+.5)continue;const x=A[0]+(y+.5-A[1])*(B[0]-A[0])/(B[1]-A[1]);x0=Math.min(x0,x);x1=Math.max(x1,x)}
+        for(let x=Math.max(1,Math.ceil(x0));x<Math.min(pw-1,x1);x++){const i=y*pw+x;M[i]=1;if(!O[i]){const[bx,by]=ap(Hp,[x+.5,y+.5]);if(!(bx*bx+by*by<=lo))O[i]=1}}}}}
   if(keep)return;
   LV.fitBest=null;LV.fitT=0;LV.ref=null;LV.rb=LV.hole=null;LV.pframe=null;LV.still=0;LV.moved=false;LV.state='watch';LV.cand=null;
   trkInit();
@@ -1654,6 +1660,9 @@ function camPose(Hb,pw,ph){
   const cz=-(r3[0]*t[0]+r3[1]*t[1]+r3[2]*t[2]); // the phone's side of the board
   return{f,cx,cy,r1,r2,r3,t,s:cz<0?-1:1};
 }
+/* how far to the side of the board the phone is, in degrees: 0 is straight in front */
+const STEEP=50;
+function boardSlant(c=LV.cam){if(!c)return 0;const l=Math.hypot(...c.t);return Math.acos(Math.min(1,Math.abs(c.r3[0]*c.t[0]+c.r3[1]*c.t[1]+c.r3[2]*c.t[2])/l))*180/Math.PI}
 /* direction in the small picture from a dart's tip towards its flight, for a dart going in at (px,py) */
 function dartDir(px,py){
   const c=LV.cam;if(!c||!LV.Hp)return null;const[bx,by]=ap(LV.Hp,[px,py]);
@@ -1683,6 +1692,9 @@ function dartShape(pts){
   if(frac<.6){const big=[...cnt].filter(e=>e[0]!==best&&e[1]>=nIn*.2).sort((a,b)=>b[1]-a[1])[0];
     if(big){const I2=idx.slice();for(let i=0;i<n;i++)if(fd(i)===big[0])I2.push(i);const s2=stats(I2),fr=(bc+big[1])/nIn;
       if(fr>=.75&&s2.wid<=wmax&&s2.ext>=2*u[2]&&s2.ext<=dartLen()*u[2]*1.35){idx=I2;st=s2;frac=fr}}}
+  if(boardSlant()>STEEP&&idx.length<n){const mv=(I,Q=V)=>{let q=0;for(const i of I)q+=Q[i];return q/I.length},by=new Map();for(let i=0;i<n;i++){const q=fd(i);if(q!==best){let L=by.get(q);if(!L)by.set(q,L=[]);L.push(i)}}
+    const has=new Set(idx);for(const L of [...by.values()].filter(L=>L.length>=12&&!has.has(L[0])).sort((a,b)=>b.length-a.length)){
+      if(Math.abs(mv(L)-mv(idx))>6+.3*Math.abs(mv(L,T)-mv(idx,T)))continue;const I2=idx.concat(L),s2=stats(I2);if(s2.ext<=dartLen()*u[2]*1.35&&s2.wid<=wmax*1.2){idx=I2;st=s2}}}
   /* too wide: often the new dart plus a dart it knocked, or a flight seen side-on next to another. Keep the strongest
      straight band along the darts' direction if it holds most of the change */
   if(st.wid>wmax){const bw=Math.max(8,rb*.08),o=idx.slice().sort((a,b)=>V[a]-V[b]);let bi=0,bn=0;
@@ -2020,7 +2032,14 @@ function cleanNow(){
 }
 /* does the board look as it did before the visit's first dart? The phone may have moved a little since */
 function isBare(g){
-  const c=cleanNow();if(!c||c.length!==g.length)return false;
+  if(sameAs(g,cleanNow()))return true;
+  /* something was left out of the count just before this visit's first dart. If it was a dart, the board without it is the bare one */
+  const b=LV.clean0;if(!b||LV.state!=='pull'&&!LV.handPull)return false;
+  if(!b.w||calDiff(b.wc,S.cal,LV.pw,LV.ph)>.7){b.w=calDiff(b.cal,S.cal,LV.pw,LV.ph)<1?b.g:refAfterMove(b.g,b.cal)||b.g;b.wc=S.cal.map(p=>p.slice())}
+  return sameAs(g,b.w);
+}
+function sameAs(g,c){
+  if(!c||c.length!==g.length)return false;
   const t=regShift(g,c,null),sl=LV.slack;if(!t)return false;let h=g;LV.slack=slackFor(c);if(Math.hypot(t[0],t[1])>.15)h=shiftImg(g,t,c);
   const n=changed(h,c,LV.dmask).length;LV.slack=sl;return n<LV.area*.0015;
 }
@@ -2053,7 +2072,7 @@ function liveEarly(g){
   if(LV.state!=='watch'||!LV.ref||LV.mcand||(!LV.helper&&S.g.done)||handJust()||LV.handN>=1)return;
   const all=changed(g,LV.ref,LV.dmask),A=LV.area,M=LV.mask,q=LV.set,pts=[];let n=0;
   for(const j of all)if(q[j]>=3){pts.push(j);if(M[j])n++}
-  if(n<A*.0012||n>A*.08||all.length-pts.length>A*.03)return;
+  if((boardSlant()>STEEP?pts.length<A*.008:n<A*.0012)||n>A*.08||all.length-pts.length>A*.03)return;
   const sh=dartPick(pts,true);if(!sh||!sh.ok)return;
   const[bx,by]=ap(LV.Hf,sh.tip);if(Math.hypot(bx,by)>R.do+4||dartsCovered(pts,.5)||nearDart(sh.tip))return;
   /* the dart itself must have stopped quivering: hardly anything still changing along it */
@@ -2112,7 +2131,7 @@ function liveStable(g,again){
     if(!LV.helper&&LV.state==='watch'&&!S.g.done&&LV.omask){
       const op=besideBoard(g);
       /* just after the darts came out the player is still walking back: no dart can have been thrown yet */
-      if(handJust()||LV.tPull&&Date.now()-LV.tPull<4000){if(again)LV.ref=g;liveUI();return}
+      if(handJust()||LV.tPull&&Date.now()-LV.tPull<4000){if(again)LV.ref=g;else if(was&&(n>=20||op.length>=A*.0015))LV.hiPrev=was;liveUI();return} /* it may be the first dart of the next visit: keep the sharp picture from before it */
       if(op.length>=A*.0015&&ownFlight(op)){if(!LV.cand){LV.ref=g;LV.hiPrev=grabHi()}liveUI();return}
       if(op.length>=A*.0015&&op.length<=A*.10&&op.big>=op.length*.45){LV.mcand={was,set:new Set(op),n:op.length,ref:LV.ref,pts:op,t:null,q:0,refImg:LV.refImg};liveUI();return}
       const b=LV.lastBurst;LV.lastBurst=null;
@@ -2142,18 +2161,22 @@ function liveStable(g,again){
   if(k>=0){
     if(LV.helper){LV.darts[k].out=true;linkSend({t:'out',b:ap(LV.Hf,[LV.darts[k].x,LV.darts[k].y])})}else liveOut(k);
     LV.ref=g;liveUI();return}
-  if(LV.state==='pull'&&!LV.relined&&boardDarts()&&!LV.handPull&&n<=A*.2&&!dartsCovered(pts,.6)&&!isRemoval(pts,g)){
+  const outNow=LV.state==='pull'&&!LV.relined&&!LV.helper&&boardDarts()>0&&isBare(g)&&!isBare(LV.ref);
+  if(LV.state==='pull'&&!outNow&&!LV.relined&&boardDarts()&&!LV.handPull&&n<=A*.2&&!dartsCovered(pts,.6)&&!isRemoval(pts,g)){
     /* the darts are still in and no hand has been near: not a pull-out. A new dart here means one of the three
        scored wasn't real: remember it, so taking that one off puts this one in its place */
     if(sh&&sh.ok&&!LV.extra&&!S.g.done){const[bx,by]=ap(LV.Hf,sh.tip);if(Math.hypot(bx,by)<=R.do+4){liveCand(sh,g,true);liveUI();return}}
+    /* a second one: these are the next player's darts, and the pull-out was missed. Never leave a game stuck here */
+    if(sh&&sh.ok&&LV.extra&&!LV.helper&&!S.g.done){const[bx,by]=ap(LV.Hf,sh.tip),e=ap(LV.Hf,[LV.extra.x,LV.extra.y]);
+      if(Math.hypot(bx,by)<=R.do+4&&Math.hypot(bx-e[0],by-e[1])>15&&adds(sh.sel,g)){const x=LV.extra;recEv('next visit',{from:'extra'});LV.extra=null;LV.lastV=LV.darts;LV.darts=[];LV.state='watch';localDart(x);if(LV.state==='watch')liveCand(sh,g);else LV.ref=g;liveUI();return}}
     LV.ref=g;liveUI();return}
   /* lined up again after the darts were taken out, or nothing stuck in the board: a new dart with no hand near starts the next visit */
   if(LV.state==='pull'&&(LV.relined||!LV.helper&&!boardDarts()&&!LV.handPull&&!armNear()&&isBare(LV.ref))&&sh&&sh.ok&&n<=A*.08&&!handJust()&&!S.g.done){LV.relined=false;LV.lastV=LV.darts;LV.darts=[];LV.state='watch';liveCand(sh,g);liveUI();return}
-  if(LV.state==='pull'){LV.relined=false;LV.extra=null;LV.ref=g;LV.tPull=Date.now();LV.lastV=LV.darts;LV.darts=[];LV.state='watch';liveUI();return}
+  if(LV.state==='pull'){LV.relined=false;LV.extra=null;LV.ref=g;LV.hiPrev=grabHi();LV.tPull=Date.now();LV.lastV=LV.darts;LV.darts=[];LV.state='watch';liveUI();return}
   /* darts being pulled out before the visit is over */
   /* a "new dart" right where a scored one already is, with that dart's picture changed: it's being pulled out */
   const tipNear=!!(sh&&sh.tip)&&nearDart(sh.tip);
-  const nb=boardDarts(),pulled=nb>0&&(LV.handPull&&(isBare(g)||dartsCovered(pts,.8)>=1&&isRemoval(sh&&sh.ok?sh.sel:pts,g))||!(n<=A*.08&&adds(pts,g))&&(dartsCovered(pts,.8)>=Math.min(2,nb)||n>A*.2||((tipNear||LV.handPull)&&dartsCovered(pts,.6)>=1))); /* one dart clearly gone after a hand at the board is enough */
+  const nb=boardDarts(),pulled=nb>0&&(dartsCovered(pts,.6)>=nb&&isBare(g)||LV.handPull&&(isBare(g)||dartsCovered(pts,.8)>=1&&isRemoval(sh&&sh.ok?sh.sel:pts,g))||!(n<=A*.08&&adds(pts,g))&&(dartsCovered(pts,.8)>=Math.min(2,nb)||n>A*.2||((tipNear||LV.handPull)&&dartsCovered(pts,.6)>=1))); /* one dart clearly gone after a hand at the board is enough */
   /* a hand has only just left: what changed is a dart taken out or straightened, not one thrown */
   if(n<=A*.08&&!pulled&&(handJust()||isRemoval(sh&&sh.ok?sh.sel:pts,g))){LV.ref=g;LV.hiPrev=grabHi();liveUI();return}
   if(n<=A*.08&&!pulled&&sh&&sameDart(sh)){LV.ref=g;LV.hiPrev=grabHi();liveUI();return}
@@ -2167,6 +2190,7 @@ function liveStable(g,again){
     if(why==='scattered'&&LV.state==='watch'&&!LV.helper&&!S.g.done&&!handJust()&&!(LV.tPull&&Date.now()-LV.tPull<4000)&&pts.length>=A*.004&&outside(pts)){LV.mcand={set:new Set(pts),n:pts.length,ref:LV.ref,board:true,pts,t:null,q:0,refImg:LV.refImg};liveUI();return}
     if(why||off){LV.rej=(LV.rej||0)+1;
       dbgSave('rejected',why||'off board',{pts,t,q,refImg:LV.refImg},grabFull());
+      if(!LV.darts.length&&!LV.bare0&&LV.state==='watch')LV.bare0={g:LV.ref,cal:S.cal.map(p=>p.slice())}; /* it may have been a dart after all: remember the board without it */
       LV.ref=g;liveUI();return}
     /* wait half a second: shadows and flicker go away, a dart stays */
     let ray=null;if(sh){try{ray=rayTip(sh,g,LV.ref)}catch(e){}if(ray){const[rx,ry]=ap(LV.Hf,ray);if(Math.hypot(rx,ry)<=R.do+20)t=ray;else ray=null}}
@@ -2412,7 +2436,7 @@ function pickTip(c,now){
    The lines fitted over the whole board can be a millimetre or two out in one place, which matters when a point is right beside a wire.
    So find the real edges of the bed near the point in the picture from before the dart, and shift the point by as much as the lines are out there. */
 function wireSnap(t,pic){
-  if(!pic||!pic.d||!LV.Hf||!LV.Hi)return t;const{d,W,Hh}=pic,kv=W/LV.vw,k=W/LV.pw,ox=pic.off[0]*k,oy=pic.off[1]*k,b=ap(LV.Hf,t),r=Math.hypot(...b),th=Math.atan2(b[0],-b[1]),D=Math.PI/180;
+  if(!pic||!pic.d||!LV.Hf||!LV.Hi||boardSlant()>STEEP)return t;const{d,W,Hh}=pic,kv=W/LV.vw,k=W/LV.pw,ox=pic.off[0]*k,oy=pic.off[1]*k,b=ap(LV.Hf,t),r=Math.hypot(...b),th=Math.atan2(b[0],-b[1]),D=Math.PI/180;
   /* how far the edge between two beds is from board point p, looking along n; e = places along the edge to look at */
   const edge=(p,n,a,e)=>{const N=49,C=[0,1,2].map(()=>new Float64Array(N)),v=[[],[],[]];
     for(let i=0;i<N;i++){const s=-6+i*.25;for(const q of v)q.length=0;
@@ -2455,7 +2479,7 @@ function grow(pts,r){const pw=LV.pw,N=pw*LV.ph,o=new Set();for(const j of pts)fo
 function othersThan(c,pts){
   const own=grow(c.pts,2),M=LV.mask,o=[];let n=0;
   for(const j of pts){if(own.has(j)||c.geo&&onLine(j,c.t,c.geo.u,3))continue;o.push(j);if(M[j])n++}
-  if(n<LV.area*.0012||o.length>LV.area*.12)return null; /* nothing much, or far too much: a person or a hand */
+  if((boardSlant()>STEEP?o.length<LV.area*.008:n<LV.area*.0012)||o.length>LV.area*.12)return null; /* nothing much, or far too much: a person or a hand */
   /* loose bits of this dart (a flight cut off from its barrel by a dark part of the board) are not another dart */
   if(c.geo){const s=dartShape(o);if(!s||!wholeDart(s,c.pts.length)||heldFor(s.sel)>=2&&!apart(s.sel,c.t,c.geo.u))return null}
   const r=grow(o,2);for(const j of grow(c.pts,1))r.delete(j);return r;
@@ -2532,9 +2556,14 @@ function unseen(g){
 }
 /* A black barrel over a black part of the board changes nothing, so a dart whose flight hangs over the edge can look like one beside
    the board. Before calling it a miss, look along it for a point on the board with the trained finder. */
+/* the line a long thin change lies along, if that isn't far off the usual one u: from well to the side, how a dart hangs shows a lot */
+function ownLine(op,mx,my,u){let xx=0,yy=0,xy=0;for(const j of op){const x=j%LV.pw+.5-mx,y=(j/LV.pw|0)+.5-my;xx+=x*x;yy+=y*y;xy+=x*y}
+  const m=(xx+yy)/2,d=Math.hypot((xx-yy)/2,xy),th=.5*Math.atan2(2*xy,xx-yy);let a=Math.cos(th),b=Math.sin(th);if(a*u[0]+b*u[1]<0){a=-a;b=-b}
+  return m+d>(m-d)*16&&a*u[0]+b*u[1]>.9?[a,b,u[2]]:null}
 function missTip(c,op){
   const was=c.was||LV.hiPrev,now=grabHi(),pw=LV.pw;if(!was||!now||was.W!==now.W||!op.length)return null;
-  let mx=0,my=0;for(const j of op){mx+=j%pw+.5;my+=(j/pw|0)+.5}mx/=op.length;my/=op.length;const u=dartDir(mx,my);if(!u)return null;
+  let mx=0,my=0;for(const j of op){mx+=j%pw+.5;my+=(j/pw|0)+.5}mx/=op.length;my/=op.length;let u=dartDir(mx,my);if(!u)return null;
+  if(boardSlant()>STEEP){const a=ownLine(op,mx,my,u);if(a)u=a}
   const A=op.map(j=>(j%pw+.5)*u[0]+((j/pw|0)+.5)*u[1]).sort((a,b)=>a-b),hi=A[Math.floor(A.length*.98)];let fx=0,fy=0,n=0;
   for(const j of op){const x=j%pw+.5,y=(j/pw|0)+.5,t=x*u[0]+y*u[1];if(t>=hi-6&&t<=hi+2){fx+=x;fy+=y;n++}}if(!n)return null;const fe=[fx/n,fy/n];
   const k=now.W/pw,kv=now.W/LV.vw,o=q=>[q.off[0]*k,q.off[1]*k],C=S.cal,mm=Math.hypot((C[1][0]-C[3][0])*pw,(C[1][1]-C[3][1])*LV.ph)/340,L=Math.max(u[2],mm*15),
@@ -2619,7 +2648,7 @@ function liveDart(pos){
   LV.handPull=LV.armed=false;LV.extra=null;LV.relined=false;LV.bareN=0;
   /* the visit on show is over: this dart is the first of the next one, never a fourth */
   if(LV.darts.length&&liveEnded()&&!g.done){LV.lastV=LV.darts;LV.darts=[]}
-  if(!LV.darts.length){if(pos.pre){LV.clean=pos.pre;LV.cleanCal=S.cal.map(p=>p.slice());LV.cleanW=null}liveNewVisit()}
+  if(!LV.darts.length){if(pos.pre){LV.clean=pos.pre;LV.cleanCal=S.cal.map(p=>p.slice());LV.cleanW=null}LV.clean0=LV.bare0||null;LV.bare0=null;liveNewVisit()}
   LV.darts.push(pos);
   if(!pos.miss){LV.frame=grabFull();LV.frameCal=S.cal.map(p=>p.slice())}
   const d=pos.miss?{n:0,m:1,l:'Miss'}:pos.over?pos.over:hit(ap(LV.Hf,[pos.x,pos.y]));
@@ -2694,7 +2723,8 @@ function calibUI(){
     :mir?'<b style="color:var(--red)">These points look mirrored or out of order.</b> Tap Start again and go 20 → 6 → 3 → 11 (clockwise).'
     :'Check the <b>numbers</b> round the edge match your board (20 is yellow) and the green lines sit on the wires. Drag any blue point to adjust.';
   if(LV.autoMsg&&!mir)m.innerHTML=esc(LV.autoMsg)+(n<4?' '+m.innerHTML:'');
-  {const e=ok?flightsCut(LV.calPts):'';if(e)m.innerHTML+=` <b style="color:var(--red)">Darts at the ${e} will stick out of the picture, which makes them hard to score.</b> Move the phone back or zoom out until there’s some wall showing on that side.`}
+  {const e=ok?flightsCut(LV.calPts):'';if(e)m.innerHTML+=` <b style="color:var(--red)">Darts at the ${e} will stick out of the picture, which makes them hard to score.</b> Move the phone back or zoom out until there’s some wall showing on that side.`;
+   const H=ok&&solveH(CALB,LV.calPts);if(H&&boardSlant(camPose(H,LV.vw,LV.vh))>STEEP)m.innerHTML+=' <b>The phone is a long way round to the side.</b> You can play like this, but Oche reads darts better when it’s more in front of the board.'}
   c.innerHTML=`<button class="ok" data-l="calok" ${ok?'':'disabled'}>Board lines up</button>${n===4&&ok?`<button data-l="calrot" data-v="-1">◀ Rotate</button><button data-l="calrot" data-v="1">Rotate ▶</button>`:''}<button data-l="calauto">Find board automatically</button><button data-l="calreset">Start again</button><button data-l="flip">${(S.cfg.face||'environment')==='user'?'Use back camera':'Use front camera'}</button>${LV.zcap?`<div class="zrow"><span>Zoom</span><button data-l="zoom" data-v="-1" aria-label="Zoom out">−</button><b>${(LV.zoom||LV.zcap.min).toFixed(1)}×</b><button data-l="zoom" data-v="1" aria-label="Zoom in">+</button></div>`:''}${LV.calPrev&&LV.calPrev!=='needcal'&&S.cal?`<button data-l="calcancel">Cancel</button>`:''}<button data-l="close">Close camera</button>`;
   fitPanel(liveEl);liveDraw();
 }
@@ -3028,7 +3058,7 @@ function hgrab(){const w=Math.min(960,LV.vw),h=Math.round(w*LV.vh/LV.vw),cv=LV.h
 function autoFind(){
   if(!LV||!LV.video)return null;
   try{const g=hgrab(),r=autoFind2(g.d,g.W,g.Hh);
-    if(r&&r.H&&!r.fail&&r.res<1.6*g.W/960){const s=LV.vw/g.W,P=CALB.map(p=>{const q=ap(r.H,p);return[q[0]*s,q[1]*s]});LV.afDbg='v2 n'+r.n+' res'+r.res.toFixed(2);
+    if(r&&r.H&&!r.fail&&r.res<(r.n>=360?2.4:1.6)*g.W/960){ /* close up the lens bends the board a little: with hundreds of edges agreeing it is still the board */const s=LV.vw/g.W,P=CALB.map(p=>{const q=ap(r.H,p);return[q[0]*s,q[1]*s]});LV.afDbg='v2 n'+r.n+' res'+r.res.toFixed(2);
       if(Math.hypot(P[0][0]-P[2][0],P[0][1]-P[2][1])*g.W/LV.vw>60)return P}
     LV.afDbg='v2 '+(r&&r.fail||'weak')}catch(e){LV.afDbg='v2 err '+e.message}
   return autoFindOld();
@@ -3137,7 +3167,7 @@ function calibDone(){
 function reLined(old){
   if(!LV||!LV.Hi)return;const w=LV.vw,h=LV.vh;
   for(const d of [...LV.darts,...(LV.lastV||[]),...(LV.past?LV.past.darts:[])]){if(d.x!=null&&old)[d.x,d.y]=calMap(old,S.cal,w,h,[d.x,d.y]);d.blob=d.set=d.pre=null}
-  LV.clean=LV.lastC=LV.extra=null;LV.handPull=false;LV.relined=LV.darts.length>0;liveSync();
+  LV.clean=LV.clean0=LV.bare0=LV.lastC=LV.extra=null;LV.handPull=false;LV.relined=LV.darts.length>0;liveSync();
 }
 /* where a spot on the board seen with one line-up is with another */
 function calMap(a,b,w,h,p){const px=c=>c.map(([x,y])=>[x*w,y*h]),H=solveH(px(a),CALB),I=solveH(CALB,px(b));return H&&I?ap(I,ap(H,p)):p}
