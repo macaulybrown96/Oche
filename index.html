@@ -155,6 +155,11 @@ th{font-weight:600}
 .presets{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;margin-bottom:12px}
 .presets button{flex:none;padding:0 14px;background:var(--bg);border:1px solid var(--red);color:var(--red);font-size:18px}
 .seg.wrap button{flex:1 1 30%}
+.aip{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;padding:4px 4px 8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.aip span{flex:1;min-width:0;font-weight:600;line-height:1.2}.aip small{flex-basis:100%;font-size:13px;color:var(--mut)}
+.aip b{min-width:64px;text-align:center;font:700 20px 'Barlow Condensed',sans-serif}.aip button{width:44px;min-height:44px;font-size:24px;background:var(--pan);border:1px solid var(--line)}.aip button:disabled{opacity:.35}
+.box .seg.wrap button{height:auto;min-height:56px;padding:6px 8px;line-height:1.05}
+.aiw{opacity:.35;pointer-events:none}
 .row2{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;flex-wrap:wrap}
 .row2>span{font-weight:600}
 select{font:16px Inter,sans-serif;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
@@ -239,7 +244,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='29 Dec 2026, 1:18 AM';
+const VERSION='29 Dec 2026, 2:42 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -298,7 +303,7 @@ const normD=(n,m)=>{if(n===0||n===25)m=1;if(n===50)m=2;return[n,m]};
 /* ---------- state ---------- */
 let S,H=load(HK)||[],tt=0;
 const defaults=()=>({scr:'setup',tab:'play',cfg:{
-  names:['Player 1','Player 2'],type:'x01',start:501,legs:3,sets:1,fmt:'first',inMode:'straight',out:'double',fat:false,
+  names:['Player 1','Player 2'],ai:[],type:'x01',start:501,legs:3,sets:1,fmt:'first',inMode:'straight',out:'double',fat:false,
   mode:'total',askDbl:true,hints:true,fav:'',first:'bull',rot:'alt',teams:false,hcap:false,pstart:[],
   cvar:'standard',crounds:0,atcEnd:'both',atcFast:false,shR:7,kLives:3,kHits:1,kSelf:true,hRound:'down',cuR:8,
   words:'uk',board:'steel',savePhotos:false,
@@ -308,7 +313,7 @@ function persist(){store(KEY,{...S,toast:'',modal:null,undo:S.undo.slice(-60)})}
 function toast(t){S.toast=t;clearTimeout(tt);tt=setTimeout(()=>{S.toast='';render()},2000)}
 /* UN counts scored steps, so a camera visit still knows how many to take back once the undo list is full */
 let UN=0;
-function pushUndo(){UN++;S.undo.push(JSON.stringify(S.g));if(S.undo.length>150)S.undo.shift()}
+function pushUndo(){if(!BOT.on)BOT.n=0;UN++;S.undo.push(JSON.stringify(S.g));if(S.undo.length>150)S.undo.shift()}
 const blankStats=()=>({d:0,dr:0,pts:0,f9p:0,f9d:0,t180:0,t140:0,t100:0,hi:0,coH:0,coA:0,best:0,marks:0,legs:0});
 
 /* ---------- caller voice (phone's own speech, en-GB where available) ---------- */
@@ -340,11 +345,13 @@ function say(text,kind){
    g.vn counts visits so the camera knows when a visit has ended. */
 function newGame(){
   const c=S.cfg,G=GAMES[c.type];
-  let names=c.names.map((n,i)=>n.trim()||'Player '+(i+1));
+  const ai=c.names.map((_,i)=>c.ai[i]||0),names=c.names.map((n,i)=>n.trim()||'Player '+(i+1));
+  /* two AI players on the same level still need different names */
+  ai.forEach((l,i)=>{if(!l)return;const k=ai.slice(0,i).filter(x=>x===l).length;names[i]=aiName(l)+(k?` (${k+1})`:'')});
   let sides;
   if(c.teams&&G.teams&&names.length>=4&&names.length%2===0){
-    const T=names.length/2;sides=[];for(let k=0;k<T;k++)sides.push({name:names[k]+' & '+names[k+T],m:[names[k],names[k+T]],mi:0});
-  }else sides=names.map((n,i)=>({name:n,i}));
+    const T=names.length/2;sides=[];for(let k=0;k<T;k++)sides.push({name:names[k]+' & '+names[k+T],m:[names[k],names[k+T]],mai:[ai[k],ai[k+T]],mi:0});
+  }else sides=names.map((n,i)=>({name:n,i,ai:ai[i]}));
   const best=c.fmt==='best';
   S.g={type:c.type,start:c.start,legs:c.legs,sets:c.sets,fmt:c.fmt,
     legsN:best?Math.ceil(c.legs/2):c.legs,setsN:c.sets>1?(best?Math.ceil(c.sets/2):c.sets):1,
@@ -354,11 +361,15 @@ function newGame(){
     p:sides.map((q,i)=>({...q,start:c.hcap&&!q.m&&c.pstart[i]?c.pstart[i]:c.start,L:0,St:0,lv:0,ld:0,last:null,s:blankStats()}))};
   S.undo=[];S.inp='';S.mod=1;S.modal=null;
   setRO({fat:c.fat,fav:c.fav});
-  if(c.first==='bull'&&S.g.p.length>1&&G.legs!==false){S.modal={t:'bull'};S.scr='game';return}
+  if(c.first==='bull'&&S.g.p.length>1&&G.legs!==false){
+    resetLeg(S.g); /* so the scoreboard behind the question is filled in */
+    /* the AI's bull-up dart, with how far out it was, so the others can compare theirs */
+    S.modal={t:'bull',ai:S.g.p.map((q,i)=>{const l=aiOf(q);if(!l)return null;const p=aiLand('Bull',l),h=hit(p);return{i,l:h.l,mm:Math.round(Math.hypot(...p))}}).filter(Boolean)};S.scr='game';return}
   if(c.first==='random')S.g.first=Math.floor(Math.random()*S.g.p.length);
   beginMatch();
 }
-const nextOrder=()=>S.cfg.names.push(S.cfg.names.shift());
+/* the AI levels and handicap starts move round with the names they belong to */
+const nextOrder=()=>{const c=S.cfg,n=c.names.length;for(const k of['names','ai','pstart']){const a=Array.from({length:n},(_,i)=>c[k][i]??0);a.push(a.shift());c[k]=a}};
 /* a match starts with or without the camera; no question where the camera can't run */
 function askCam(re){if(navigator.mediaDevices?.getUserMedia&&camAllowed())S.modal={t:'how',re};else{if(re)nextOrder();newGame()}}
 function beginMatch(){
@@ -414,7 +425,7 @@ function endMatch(g,pi){
   const G=GAMES[g.type];
   if(g.type==='practice'){pracSave(g);H.unshift({id:g.hid,t:g.hid,type:'practice',title:G.title(g),w:0,p:[{name:g.p[0].name,sc:'',avg:'',s:{...g.p[0].s}}],cres:g.cres.map(r=>({id:r.id,score:r.score,text:r.text,pb:r.pb})),mins:Math.round((Date.now()-g.t0)/60000)})}
   else H.unshift({id:g.hid,t:g.hid,type:g.type,title:G.title(g),sets:g.setsN>1,fmt:g.fmt,legsN:g.legs,setsN:g.sets,out:g.out,w:pi,draw:g.draw,
-    p:g.p.map(q=>({name:q.name,sc:g.setsN>1?q.St:q.L,avg:G.key?G.key(q):'',s:{...q.s},team:!!q.m})),legs:g.legLog||[],mins:Math.round((Date.now()-g.t0)/60000)});
+    p:g.p.map(q=>({name:q.name,...(q.ai?{ai:q.ai}:{}),sc:g.setsN>1?q.St:q.L,avg:G.key?G.key(q):'',s:{...q.s},team:!!q.m})),legs:g.legLog||[],mins:Math.round((Date.now()-g.t0)/60000)});
   H=H.slice(0,300);store(HK,H);
   if(LK&&LK.role==='host'&&g.type!=='practice')linkSend({t:'sess',h:H[0]});
   S.scr='end';if(!LV)upAsk(g.t0);
@@ -428,7 +439,7 @@ function dart(n,mm){
 }
 function undo(){
   if(!S.undo.length)return;
-  UN--;
+  UN--;if(BOT.n)BOT.n--;
   if(S.g&&S.g.done&&S.g.hid){H=H.filter(h=>h.id!==S.g.hid);store(HK,H);if(LK&&LK.role==='host')linkSend({t:'del',id:S.g.hid})}
   if(S.g&&S.g.done&&S.g.type==='practice')pracUnsave(S.g);
   S.g=JSON.parse(S.undo.pop());S.scr='game';S.inp='';S.mod=1;setRO({fat:S.g.fat,fav:S.cfg.fav});toast('Undone');
@@ -822,6 +833,99 @@ const PRESETS=[
   ['Quick 301',{type:'x01',start:301,legs:1,fmt:'first',sets:1,inMode:'straight',out:'double',fat:false,teams:false}]
 ];
 
+/* ---------- AI players ----------
+   An AI player aims where a sensible player would and misses by a random distance, the way real darts scatter. Its level only
+   sets how wide they scatter (the first number, in mm), so every game, double and bull gets harder or easier together.
+   The averages are measured: oche-dev/aiplayer/levels.js plays thousands of legs. */
+const AIL=[null,[45,'New to darts, averages 19'],[33,'Beginner, averages 27'],[26.5,'Casual player, averages 32'],[22,'Pub player, averages 40'],[18.5,'Good pub player, averages 47'],[15.7,'League player, averages 56'],[13.2,'Strong league player, averages 65'],[11,'County player, averages 76'],[9.3,'Nearly a pro, averages 87'],[7.3,'Top professional, averages 100']];
+const aiName=l=>'AI level '+l;
+const cfgName=i=>S.cfg.ai[i]?aiName(S.cfg.ai[i]):S.cfg.names[i];
+/* the level of whoever throws next for this side, 0 for a person */
+const aiOf=q=>(q&&(q.m?(q.mai||[])[q.mi]:q.ai))||0;
+const aiUp=g=>!!(g&&!g.done&&g.type!=='practice'&&aiOf(g.p[g.cur]));
+/* the next person to throw */
+const nextMan=g=>{for(let k=0;k<g.p.length;k++){const q=g.p[((g.cur||0)+k)%g.p.length];if(!aiOf(q))return q.name}return g.p[g.cur||0].name};
+/* where a dart aimed at t (T20, D16, 20, 25, Bull) goes in, in mm from the centre */
+function aiLand(t,l){
+  t=String(t).replace('S','');
+  const r=t==='Bull'?0:t==='25'?11:t[0]==='T'?(R.ti+R.to)/2:t[0]==='D'?(R.di+R.do)/2:(R.to+R.di)/2,a=r&&t!=='25'?SEG.indexOf(+t.replace(/\D/,''))*Math.PI/10:0;
+  const d=AIL[l][0]*Math.sqrt(-2*Math.log(1-Math.random())),b=Math.random()*2*Math.PI;
+  return[r*Math.sin(a)+d*Math.cos(b),-r*Math.cos(a)+d*Math.sin(b)];
+}
+/* best first: what to leave for the next dart */
+const LEAVE=[40,32,36,24,20,16,28,8,12,38,34,4,30,26,22,18,14,10,6,2];
+function aiX01(g,p){
+  const k=3-g.visit.length,rem=p.rem,r=route(rem,k,g.out);
+  if(!p.inn)return g.inMode==='double'?'D20':'T20';
+  if(g.out==='straight')return r?r[0]:'T20';
+  const best=(list,v)=>{let b=null,bi=99;for(const n of list){const i=LEAVE.indexOf(rem-n*v);if(i>=0&&i<bi){bi=i;b=(v===3?'T':'')+n}}return b};
+  const ones=[...Array(20)].map((_,i)=>20-i);
+  if(r&&!(r[0]==='Bull'&&k>1))return r[0];
+  if(rem<=60){const s=best(ones,1);if(s)return s}
+  if(r)return r[0];
+  if(rem<=100)return best([20,19,18,17,16,15],3)||'T20';
+  /* don't leave a score that can't be finished next time */
+  if(k===1){const ok=x=>x>170||!!route(x,3,g.out);for(const n of[20,19,18])if(ok(rem-n)&&ok(rem-3*n))return'T'+n}
+  return'T20';
+}
+function aiCricket(g,p){
+  const T=CR.T(g),shut=(q,t)=>(q.mk[t]||0)>=3,o=g.p.filter(q=>q!==p),name=t=>t===25?'Bull':'T'+t,cut=g.cvar==='cut';
+  const behind=g.cvar!=='noscore'&&(cut?o.some(q=>q.pts<p.pts):o.some(q=>q.pts>p.pts)),open=T.filter(t=>!shut(p,t));
+  if(behind||!open.length){const t=T.find(t=>shut(p,t)&&o.some(q=>!shut(q,t)&&(!cut||q.pts<=p.pts)));if(t)return name(t)}
+  return name(open[0]||25);
+}
+function aiAim(g){
+  const p=g.p[g.cur],t=g.type,k=3-g.visit.length;
+  if(t==='x01')return aiX01(g,p);
+  if(t==='cricket')return aiCricket(g,p);
+  if(t==='atc')return p.t<=20?(g.atcFast?'T':'')+p.t:ATC.end(g)==='both'&&p.t===21?'25':'Bull';
+  if(t==='shanghai'){
+    const got=g.vd.filter(([n])=>n===g.round).map(([,m])=>m),left=[3,2,1].filter(m=>!got.includes(m));
+    return(got.length===g.vd.length&&left.length===k?['','','D','T'][left[0]]:'T')+g.round}
+  if(t==='halve'||t==='bermuda'){const q=HV_LISTS[t][g.round-1];return q==='D'?'D20':q==='T'?'T20':q==='B'||q==='25'?'Bull':'T'+q}
+  if(t==='gotcha'){
+    /* land on somebody well on their way if one dart does it, else finish, else score */
+    const need=301-p.pts,hitv=v=>v>0&&v<need?route(v,1,'straight'):null;
+    for(const q of g.p)if(q!==p&&q.pts>=60){const h=hitv(q.pts-p.pts);if(h)return h[0]}
+    const r=need<=60*k?route(need,k,'straight'):null;return r?r[0]:'T20'}
+  if(t==='killer'){if(!p.killer)return'D'+p.num;const o=g.p.filter(q=>q!==p&&q.lives>0).sort((a,b)=>b.lives-a.lives)[0];return'D'+(o||p).num}
+  return'T20';
+}
+/* BOT.n = darts the AI has thrown since a person's last score. A dart thrown again for the same turn and target (after an Undo or a
+   correction) lands in the same place, so putting your own score right never changes the AI's luck. */
+const BOT={n:0,on:false,back:0,t:0,key:'',memo:new Map()};
+const PADS=new Set(['d','k','del','q','ok','cout','mod','photo']);
+function botThrow(){
+  const g=S.g,p=g.p[g.cur],l=aiOf(p),t=aiAim(g),k=[g.t0,g.vn,g.visit.length,g.cur,l,t].join('|');
+  let h=BOT.memo.get(k);if(!h){const x=hit(aiLand(t,l));h=[x.n,x.m,x.l];BOT.memo.set(k,h);if(BOT.memo.size>300)BOT.memo.delete(BOT.memo.keys().next().value)}
+  const seen=[...g.visit,h[2]];
+  BOT.on=true;try{pushUndo();S.mod=1;GAMES[g.type].dart(g,h[0],h[1])}finally{BOT.on=false}
+  BOT.n++;p.ad=seen;recEv('ai threw',{l:h[2]});
+}
+/* the rest of the AI's turn at once */
+function botFlush(max=300){let i=0;while(i<max&&aiUp(S.g)){botThrow();i++}}
+/* take back what the AI threw since the last person's score, and throw it again after a correction */
+function botBack(){const n=BOT.n;for(let i=0;i<n;i++)undo();BOT.n=0;return n}
+function botAgain(n){BOT.back=0;if(n)botFlush(n)}
+/* the AI throws at an easy pace: called after every redraw, waits while something is open on top */
+function botPlan(){
+  const g=S.g,key=aiUp(g)&&S.scr==='game'?[g.t0,g.vn,g.visit.length,UN].join('|'):'';
+  if(key===BOT.key&&key)return;
+  clearTimeout(BOT.t);BOT.key=key;if(!key)return;
+  BOT.t=setTimeout(botGo,g.won&&g.won.vn===g.vn&&!g.visit.length?3500:g.visit.length?1000:1500);
+}
+function botGo(){
+  if(!aiUp(S.g)||S.scr!=='game'){BOT.key='';return}
+  if(S.modal||cam||HOLD.back||LV&&(LV.pick||LV.testing||['start','needcal','calib'].includes(LV.state))){BOT.t=setTimeout(botGo,500);return}
+  botThrow();render();if(LV)liveSync();
+}
+/* Undo goes back to a person's own last score: the AI's darts in between come back by themselves */
+function undoMine(){
+  let n=0;for(let i=S.undo.length-1;i>=0;i--)if(!aiUp(JSON.parse(S.undo[i]))){n=S.undo.length-i;break}
+  if(!n){if(S.undo.length)toast('There’s nothing of yours to undo yet');return}
+  for(let i=0;i<n;i++)undo();
+}
+
 /* ---------- views ---------- */
 const seg=(a,cur,opts)=>`<div class="seg">${opts.map(([v,l])=>`<button data-a="${a}" data-v="${v}" class="${String(v)===String(cur)?'sel':''}">${l}</button>`).join('')}</div>`;
 const sec=(h,body)=>`<div class="sec"><h3>${h}</h3>${body}</div>`;
@@ -851,10 +955,10 @@ function vPlay(){
   <p class="note tip">Hold any game or option to see what it means.</p>
   <div class="presets">${PRESETS.map(([n],i)=>`<button data-a="preset" data-v="${i}">${n}</button>`).join('')}</div>
   ${sec('Game',`<div class="seg wrap">${GLIST.map(([k,l])=>`<button data-a="type" data-v="${k}" class="${t===k?'sel':''}">${k==='x01'?'X01':l}</button>`).join('')}</div>`)}
-  ${sec('Players',c.names.map((n,i)=>`<div class="row"><input id="name${i}" data-i="${i}" value="${esc(n)}" maxlength="20" aria-label="Player ${i+1} name">${t==='x01'&&c.hcap&&!c.teams?`<select data-ps="${i}" aria-label="Start score">${[101,201,301,401,501,601,701,801,901,1001].map(v=>`<option ${(c.pstart[i]||c.start)===v?'selected':''}>${v}</option>`).join('')}</select>`:''}${c.names.length>1?`<button data-a="rmp" data-v="${i}" aria-label="Remove player" style="width:48px">✕</button>`:''}</div>`).join('')+
-    (c.names.length<maxP?`<button class="alt" data-a="addp">Add player</button>`:'')+
+  ${sec('Players',c.names.map((n,i)=>`<div class="row">${c.ai[i]?`<div class="aip"><span>AI player</span><button data-a="ailv" data-v="${i}|-1" aria-label="Easier" ${c.ai[i]<2?'disabled':''}>−</button><b>Level ${c.ai[i]}</b><button data-a="ailv" data-v="${i}|1" aria-label="Harder" ${c.ai[i]>9?'disabled':''}>+</button><small>${AIL[c.ai[i]][1]}</small></div>`:`<input id="name${i}" data-i="${i}" value="${esc(n)}" maxlength="20" aria-label="Player ${i+1} name">`}${t==='x01'&&c.hcap&&!c.teams?`<select data-ps="${i}" aria-label="Start score">${[101,201,301,401,501,601,701,801,901,1001].map(v=>`<option ${(c.pstart[i]||c.start)===v?'selected':''}>${v}</option>`).join('')}</select>`:''}${c.names.length>1?`<button data-a="rmp" data-v="${i}" aria-label="Remove player" style="width:48px">✕</button>`:''}</div>`).join('')+
+    (c.names.length<maxP?`<div class="seg"><button data-a="addp">Add player</button><button data-a="addai">Add AI player</button></div>`:'')+
     (G.teams?`<div class="seg" style="margin-top:8px">${teamsOK?`<button data-a="teams" class="${c.teams?'sel':''}">${c.teams?'Pairs on':'Play in pairs'}</button>`:''}${t==='x01'?`<button data-a="hcap" class="${c.hcap?'sel':''}">${c.hcap?'Handicaps on':'Handicap starts'}</button>`:''}</div>`:'')+
-    (c.teams&&teamsOK?`<p class="note">Teams: ${c.names.slice(0,c.names.length/2).map((n,k)=>`${esc(n)} & ${esc(c.names[k+c.names.length/2])}`).join(' v ')}. Throwing order follows the list.</p>`:''))}
+    (c.teams&&teamsOK?`<p class="note">Teams: ${c.names.slice(0,c.names.length/2).map((n,k)=>`${esc(cfgName(k))} & ${esc(cfgName(k+c.names.length/2))}`).join(' v ')}. Throwing order follows the list.</p>`:''))}
   ${o}
   ${sec('Match length',`<div class="seg">${[['first','First to'],['best','Best of']].map(([k,l])=>`<button data-a="fmt" data-v="${k}" class="${c.fmt===k?'sel':''}">${l}</button>`).join('')}</div>
     <div class="row2"><span>Legs</span>${step('legs',c.legs,legsLbl)}</div>
@@ -881,7 +985,7 @@ function vPractice(){
    Every finished match or practice is a session in H. A player's overall
    stats add up all their sessions (totals, not an average of averages). */
 const pkey=n=>String(n||'').trim().toLowerCase();
-function knownPlayers(){const c={};for(const h of H)for(const q of h.p||[])if(q.s&&!q.team){const k=pkey(q.name);c[k]=c[k]||{name:q.name,n:0};c[k].n++}return Object.values(c).sort((a,b)=>b.n-a.n)}
+function knownPlayers(){const c={};for(const h of H)for(const q of h.p||[])if(q.s&&!q.team&&!q.ai){const k=pkey(q.name);c[k]=c[k]||{name:q.name,n:0};c[k].n++}return Object.values(c).sort((a,b)=>b.n-a.n)}
 function agg(name){
   const k=pkey(name),A={x01:{m:0,w:0,legs:0,pts:0,d:0,dr:0,f9p:0,f9d:0,t180:0,t140:0,t100:0,hi:0,coH:0,coA:0,best:0,bestAvg:0,form:[]},cr:{m:0,w:0,marks:0,d:0,form:[]},other:{m:0,w:0},prac:{n:0,mins:0,best:{},form:{}}};
   for(const h of [...H].reverse()){const i=(h.p||[]).findIndex(q=>pkey(q.name)===k&&q.s);if(i<0)continue;const s=h.p[i].s,won=h.w===i&&!h.draw&&h.p.length>1;
@@ -894,7 +998,7 @@ function agg(name){
 const tile=(l,v,sub)=>`<div class="tile"><span>${l}</span><b>${v}</b>${sub?`<small>${sub}</small>`:''}</div>`;
 const formBars=(F,lab)=>{if(F.length<2)return'';const R=F.slice(-20),mx=Math.max(...R.map(r=>r.a),1);return`<div class="trend"><div class="dh"><b>${lab}</b><span class="note">last ${R.length}</span></div><div class="bars">${R.map(r=>`<i data-a="sess" data-v="${r.id}" style="height:${Math.max(4,Math.round(r.a/mx*100))}%" title="${r.a.toFixed(1)}"></i>`).join('')}</div></div>`};
 function vStats(){
-  const P=knownPlayers();let sel=S.statP;if(!sel||!P.some(x=>pkey(x.name)===pkey(sel)))sel=(P.find(x=>pkey(x.name)===pkey(S.cfg.names[0]))||P[0]||{}).name;
+  const P=knownPlayers();let sel=S.statP;if(!sel||!P.some(x=>pkey(x.name)===pkey(sel)))sel=(P.find(x=>pkey(x.name)===pkey(S.cfg.names.find((_,i)=>!S.cfg.ai[i])))||P[0]||{}).name;
   const f=S.statF||'all';
   const A=sel?agg(sel):null,X=A&&A.x01,C=A&&A.cr;
   let ov='';
@@ -988,7 +1092,7 @@ function pcard(g,q,i){
   else{big=q.pts;sub=''}
   return `<div class="pc ${on?'on':''} ${t==='killer'&&q.lives<=0?'dead':''}"><div class="nm">${esc(q.name)}<span>${g.setsN>1?'S'+q.St+' · ':''}${GAMES[t].legs!==false&&g.legsN>1?'L'+q.L:''}</span></div>
     ${q.m?`<div class="ln">Throwing: ${esc(nm(q))}</div>`:''}<div class="rem">${big}</div><div class="ln">${sub}</div>
-    ${on&&g.visit.length?`<div class="vd">${g.visit.map(d=>`<b>${d}</b>`).join('')}</div>`:''}</div>`;
+    ${on&&g.visit.length?`<div class="vd">${g.visit.map(d=>`<b>${d}</b>`).join('')}</div>`:q.ad&&!(on&&aiOf(q))?`<div class="ln">AI threw ${q.ad.join(', ')}</div>`:''}</div>`;
 }
 function crBoard(g){
   const T=CR.T(g);
@@ -996,7 +1100,7 @@ function crBoard(g){
   <tr><th>Points</th>${g.p.map(q=>`<td class="cpts">${q.pts}</td>`).join('')}</tr></thead>
   <tbody>${T.map(t=>{const allc=g.p.every(q=>(q.mk[t]||0)>=3);return`<tr class="${allc?'shut':''}"><th>${t===25?'Bull':t}</th>${g.p.map(q=>`<td class="mk">${markSym(q.mk[t]||0)}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>
   <div class="ln" style="margin-top:6px">${g.p.map(q=>`${esc(q.name)}: MPR ${mpr(q.s)}`).join(' · ')}${g.crounds?` · round ${Math.min(g.round,g.crounds)} of ${g.crounds}`:''}</div>
-  ${g.visit.length?`<div class="vd">${g.visit.map(d=>`<b>${d}</b>`).join('')}</div>`:''}`;
+  ${g.visit.length?`<div class="vd">${g.visit.map(d=>`<b>${d}</b>`).join('')}</div>`:''}${g.p.map((q,i)=>q.ad&&!(i===g.cur&&aiOf(q))?`<div class="ln">${esc(q.name)} threw ${q.ad.join(', ')}</div>`:'').join('')}`;
 }
 function prBoard(g){
   const h=PR.head(g);
@@ -1021,18 +1125,19 @@ function vGame(){
     hint=r?`<span>${esc(nm(p))} needs ${p.rem}:</span>${r.map(d=>`<b>${d}</b>`).join('')}${a?`<span class="alt2">or ${a.join(' ')}</span>`:''}`:g.hints!==false&&p.rem<=170&&g.out!=='straight'?`<span>No checkout from ${p.rem} with ${k} dart${k>1?'s':''}</span>`:`<span>${esc(nm(p))} to throw</span>`;
   }else if(g.type==='practice'){if(h.hint)hint=`<span>Route:</span>${h.hint.map(d=>`<b>${d}</b>`).join('')}`}
   else hint=`<span>${esc(h.name)} to throw${g.type==='cricket'?'':' · '+esc(String(h.big))}${h.info?' · '+esc(h.info):''}</span>`;
-  let pad=`<div class="camrow"><button data-a="live" class="lv">Live camera</button><button data-a="photo">Score from photo</button>${camValid()?`<button data-a="camfix">Wrong? Fix last photo</button>`:''}</div>
+  let pad=`<div class="camrow"><button data-a="live" class="lv">Live camera</button><button data-a="photo"${aiUp(g)?' class="aiw"':''}>Score from photo</button>${camValid()?`<button data-a="camfix">Wrong? Fix last photo</button>`:''}</div>
     ${g.type!=='practice'?`<div class="camrow"><button data-a="hostlink" class="${peerOn()?'lkon':''}">${peerOn()?(LK.pm==='cam'?'Second camera linked':'Phone linked'):LK&&LK.role==='host'?'Link code '+(LK.code||'…'):'Link a phone'}</button></div>`:''}`;
+  const top=pad;pad='';
   if(g.type==='practice'){const q=DR[g.drill].quick?DR[g.drill].quick(g,g.pd):[];if(q.length)pad+=`<div class="quickhit">${q.map(b=>`<button data-a="qh" data-v="${b.n}|${b.m}" class="${b.n===0?'miss':''}">${b.l}</button>`).join('')}</div>`}
   if(g.type==='x01'&&g.mode==='total'){
     const p=g.p[g.cur],can=!!route(p.rem,3,g.out);
-    pad+=`<div class="disp">${S.inp?`<span class="n">${S.inp}</span>`:`<span class="ph">Enter ${esc(nm(p))}’s score</span>`}</div>
+    pad+=`<div class="disp">${S.inp?`<span class="n">${S.inp}</span>`:`<span class="ph">${aiUp(g)?esc(nm(p))+' is throwing':`Enter ${esc(nm(p))}’s score`}</span>`}</div>
     <div class="quick">${[26,41,45,60,81,85,95,100,140,180].map(v=>`<button data-a="q" data-v="${v}">${v}</button>`).join('')}</div>
     <div class="keys">${[1,2,3,4,5,6,7,8,9].map(d=>`<button data-a="k" data-v="${d}">${d}</button>`).join('')}
     <button class="co" data-a="cout" ${can?'':'disabled style="opacity:.35"'}>Check out</button><button data-a="k" data-v="0">0</button><button data-a="del" aria-label="Delete">⌫</button>
     <button class="ok" data-a="ok">${S.inp===''?'Enter score':'Score '+S.inp}</button></div>`;
   }else pad+=dartPad();
-  return `<div class="game"><div>${board}${hint?`<div class="hint">${hint}</div>`:''}</div><div>${pad}</div></div>`;
+  return `<div class="game"><div>${board}${hint?`<div class="hint">${hint}</div>`:''}</div><div>${top}<div${aiUp(g)?' class="aiw" aria-hidden="true"':''}>${pad}</div></div></div>`;
 }
 function statRows(g){
   const rows=GAMES[g.type].stats(g);if(!rows.length)return'';
@@ -1065,7 +1170,7 @@ function vModal(){
   if(m.t==='how'){
     b=`<h2>Use the camera?</h2><p class="note">The phone watches the board and scores each dart for you. You can switch between the two during the match.</p><button class="big cam" data-a="camgo">Start with camera</button><button class="big" data-a="nocam">Score by hand</button><button class="alt" data-a="mx">Cancel</button>`;
   }else if(m.t==='bull'){
-    b=`<h2>${W('bull')}</h2><p class="note">Each player throws one dart at the bull – nearest goes first. Who won?</p><div class="seg wrap">${g.p.map((q,i)=>`<button data-a="bullw" data-v="${i}">${esc(q.name)}</button>`).join('')}<button data-a="bullw" data-v="r">Pick at random</button></div>`;
+    b=`<h2>${W('bull')}</h2><p class="note">Each player throws one dart at the bull – nearest goes first. Who won?</p>${(m.ai||[]).map(a=>`<p class="note"><b>${esc(g.p[a.i].name)}</b> ${a.l==='Bull'?'hit the bull':a.l==='25'?'hit the 25':a.l==='Miss'?'missed the board':'landed in '+a.l}, ${a.mm} mm from the centre.</p>`).join('')}<div class="seg wrap">${g.p.map((q,i)=>`<button data-a="bullw" data-v="${i}">${esc(q.name)}</button>`).join('')}<button data-a="bullw" data-v="r">Pick at random</button></div>`;
   }else if(m.t==='co'){
     b=`<h2>Checkout ${m.v}!</h2><h3 class="note">Darts used</h3>${seg('md',m.d,[1,2,3].filter(x=>x>=m.min).map(x=>[x,x]))}
     ${g.out!=='straight'&&g.askDbl?`<h3 class="note">Darts at a double</h3>${seg('mb',m.b,[1,2,3].filter(x=>x<=m.d).map(x=>[x,x]))}`:''}
@@ -1130,7 +1235,7 @@ function render(){
   topb.innerHTML=S.scr==='game'?`<button data-a="undo" ${S.undo.length?'':'disabled'}>Undo</button> <button data-a="cancelg">Cancel</button> <button data-a="menu">Menu</button>`:'';
   const body=S.scr==='join'?vJoin():S.scr==='sess'?vSess():S.scr==='game'&&g?vGame():S.scr==='end'&&g?vEnd():(tabs()+newVersionBar()+upBar()+({play:vPlay,practice:vPractice,stats:vStats,settings:vSettings}[S.tab]||vPlay)());
   app.innerHTML=body+vModal()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');
-  persist();linkState();
+  persist();linkState();botPlan();
 }
 
 
@@ -1178,7 +1283,8 @@ const DB={db:null,
   }
 };
 function countShots(){DB.count().then(n=>{camN=n||0;if(S&&S.scr==='setup')render()})}
-const camValid=()=>!!(lastCam&&S.g&&JSON.stringify(S.g)===lastCam.after);
+/* still valid when only the AI has thrown since: its darts are taken back, and thrown again, around a fix */
+const camValid=()=>!!(lastCam&&S.g&&(BOT.n?S.undo[S.undo.length-BOT.n]:JSON.stringify(S.g))===lastCam.after);
 const camH=()=>{if(cam.cal.length!==4)return null;const f=solveH(cam.cal,CALB),i=solveH(CALB,cam.cal);return f&&i?{f,i}:null};
 function camDarts(){const H=camH();return cam.darts.map(d=>d.empty?null:d.miss||!H||d.x==null?{n:0,m:1,l:'Miss'}:d.over?d.over:hit(ap(H.f,[d.x,d.y])))}
 /* first free dart slot (or the last one) */
@@ -1316,7 +1422,7 @@ camEl.addEventListener('click',e=>{
   else if(a==='sel'){c.sel=+b.dataset.v;c.held=true}
   else if(a==='miss'){const i=c.sel;while(c.darts.length<i)c.darts.push({empty:true});c.darts[i]={...(c.darts[i]||{}),miss:true,empty:false,placed:true};delete c.darts[i].over;c.held=false;c.sel=camFree(c);if(c.darts[c.sel]&&!c.darts[c.sel].empty)c.sel=i}
   else if(a==='rm'){const i=c.sel,o=c.darts[i]||{};c.darts[i]={empty:true,dbgId:o.dbgId,...(o.saw?{saw:o.saw}:{})};if(i===c.darts.length-1&&!o.dbgId)c.darts.pop();while(c.darts.length&&c.darts[c.darts.length-1].empty)c.darts.pop()}
-  else if(a==='cancel'){if(c.fix&&c.orig)applyCam(c.orig,c.origCam);if(c.back&&LV)Object.assign(LV,c.back);camClose();render();if(c.live&&LV)liveSync();return}
+  else if(a==='cancel'){if(c.fix&&c.orig){applyCam(c.orig,c.origCam);botAgain(BOT.back)}if(c.back&&LV)Object.assign(LV,c.back);camClose();render();if(c.live&&LV)liveSync();return}
   else if(a==='ok'){camConfirm();return}
   camUI();
 });
@@ -1331,7 +1437,7 @@ function camConfirm(){
     if(c.live&&LV)livePrep(true)}
   if(S.cfg.savePhotos&&(c.fix||Math.random()<.2))saveShot(c,ds);
   const snap={img:c.img,w:c.w,h:c.h,cal:c.cal.map(p=>p.slice()),darts:c.darts.map(d=>({...d})),max:c.max,id:c.id,live:!!c.live};
-  applyCam(ds,snap);
+  applyCam(ds,snap);if(c.fix)botAgain(BOT.back);
   if(c.fix)toast(S.cfg.savePhotos?'Fixed – photo saved for training':'Fixed');
   camClose();render();
   if(c.live&&c.fix){accFix(c.id,ds);
@@ -1370,7 +1476,7 @@ function applyCam(ds,snap){
 }
 function camFix(sel){
   if(!camValid())return;
-  const L=lastCam;lastCam=null;
+  const L=lastCam;lastCam=null;BOT.back=botBack();
   for(let i=0;i<L.n;i++)undo();
   S.toast='';
   cam={...L.snap,cal:L.snap.cal.map(p=>p.slice()),cal0:L.snap.cal.map(p=>p.slice()),darts:L.snap.darts.map(d=>({...d})),step:'darts',fix:true,orig:L.ds,origCam:L.snap};
@@ -1385,10 +1491,11 @@ function liveMissedPhoto(){
   LV.cand=LV.mcand=null;
   if(LV.darts.length){
     if(!camValid()){toast('That visit can’t be changed any more – use Undo');return}
-    const L=lastCam;lastCam=null;for(let i=0;i<L.n;i++)undo();S.toast='';
+    const L=lastCam;lastCam=null;BOT.back=botBack();for(let i=0;i<L.n;i++)undo();S.toast='';
     const darts=map(LV.darts),max=Math.max(LV.max0||3,darts.length);
     cam={img,w,h,cal,cal0:cal.map(p=>p.slice()),darts,max,id:LV.id,live:true,step:'darts',fix:true,orig:L.ds,origCam:L.snap,sel:darts.length<max?darts.length:darts.length-1,missed:darts.length<max?darts.length+1:0};
   }else{
+    botFlush();if(S.g.done)return;
     const back={v0:LV.v0,max0:LV.max0,vn:LV.vn,id:LV.id,who:LV.who,lastV:LV.lastV,past:LV.past};liveNewVisit();
     cam={img,w,h,cal,cal0:cal.map(p=>p.slice()),darts:[],max:LV.max0,id:LV.id,live:true,step:'darts',fix:true,orig:null,sel:0,missed:1,back};
   }
@@ -1404,7 +1511,7 @@ const liveEl=document.getElementById('live');
 window.__oche=()=>({LV,S});
 let LV=null;
 const T_PIX=28;
-const liveMax=()=>3-(S.g&&S.g.visit?S.g.visit.length:0);
+const liveMax=()=>3-(S.g&&S.g.visit&&!aiUp(S.g)?S.g.visit.length:0); /* the AI's own darts don't use up a person's */
 function liveScores(arr=LV.darts){return arr.map(d=>d.over?d.over:d.out?{n:0,m:1,l:'Out'}:d.miss||!LV.Hf?{n:0,m:1,l:'Miss'}:hit(ap(LV.Hf,[d.x,d.y])))}
 async function liveOpen(helper){
   if(!navigator.mediaDevices?.getUserMedia||!camAllowed()){toast('Live camera works on the Oche web link: macaulybrown96.github.io/Oche');return}
@@ -2609,11 +2716,11 @@ function liveOut(k){
   if(S.cfg.board==='soft'){d.fell=true;toast(`A dart fell out (${was}) – soft tip, so it still counts`);return}
   d.out=true;d.was=was;
   if(!camValid()){toast(`A dart fell out (${was}). Use Undo if the score needs changing.`);return}
-  const L=lastCam;lastCam=null;
+  const L=lastCam,bn=botBack();lastCam=null;
   for(let i=0;i<L.n;i++)undo();
   S.toast='';
   applyCam(liveScores(),{...L.snap,live:true});
-  liveMark();render();
+  liveMark();botAgain(bn);render();
   toast(`Dart fell out – ${was} now scores 0`);
   liveSync();
 }
@@ -2639,11 +2746,12 @@ function liveAddMissed(n,m){
 }
 function liveNewVisit(){
   /* keep the visit just finished, so it can still be put right after the next one has started */
-  LV.past=camValid()&&LV.lastV&&LV.lastV.length&&lastCam.n?{cam:lastCam,darts:LV.lastV.map((d,i)=>lastCam.ds[i]?{...d,over:lastCam.ds[i]}:d),end:UN,id:LV.id,v0:LV.v0,max0:LV.max0,who:LV.who}:null;
+  LV.past=camValid()&&LV.lastV&&LV.lastV.length&&lastCam.n?{cam:lastCam,darts:LV.lastV.map((d,i)=>lastCam.ds[i]?{...d,over:lastCam.ds[i]}:d),end:UN,id:LV.id,v0:LV.v0,max0:LV.max0,who:LV.who,bot:BOT.n}:null; /* bot: the darts the AI threw between that visit and this one */
   LV.v0=UN;LV.max0=liveMax();LV.vn=S.g.vn;LV.id=Math.max(Date.now(),(LV.id||0)+1);LV.who=S.g.p[S.g.cur||0].name;LV.lastV=null;
 }
 /* Score one dart straight away. Remembers the visit so Fix can undo and redo it. */
 function liveDart(pos){
+  if(aiUp(S.g)){botFlush();if(S.g.done){render();liveSync();return}} /* thrown before the AI had finished: the AI's turn ends at once, so play is never held up */
   const g=S.g;
   LV.handPull=LV.armed=false;LV.extra=null;LV.relined=false;LV.bareN=0;
   /* the visit on show is over: this dart is the first of the next one, never a fourth */
@@ -3180,7 +3288,7 @@ function liveUI(){
   if(LV.helper)return helperUI();
   const g=S.g,hd=GAMES[g.type].head(g),r=hd.hint,sc=liveScores(),tot=sc.reduce((a,d)=>a+dval(d),0);
   const h=document.getElementById('lhead'),m=document.getElementById('lmsg'),c=document.getElementById('lctl');if(!h)return;
-  h.innerHTML=`${LV.state==='pull'&&!g.done?'Next: ':''}<b>${esc(hd.name)}</b> <span class="n">${esc(String(hd.big))}</span>${r?` <span class="rt">${r.join(' ')}</span>`:''}${hd.info?` <span class="lstat">${hd.info}</span>`:''}`;
+  h.innerHTML=`${LV.state==='pull'&&!g.done?(aiUp(g)?'Now: ':'Next: '):''}<b>${esc(hd.name)}</b> <span class="n">${esc(String(hd.big))}</span>${r?` <span class="rt">${r.join(' ')}</span>`:''}${hd.info?` <span class="lstat">${hd.info}</span>`:''}`;
   const over=g.done&&g.type!=='practice',won=!g.done&&g.won&&g.won.vn===g.vn&&!g.visit.length?g.won:null;
   if(over)h.innerHTML=g.draw?'<span class="n">Draw</span>':`<b>${esc(g.p[g.win].name)}</b> <span class="n">Wins!</span>${g.why?` <span class="lstat">${g.why}</span>`:''}`;
   else if(won)h.insertAdjacentHTML('afterbegin',`<span class="lwon"><b>${esc(won.n)} ${won.t}!</b>${won.why?` ${won.why}.`:''}</span>`);
@@ -3191,7 +3299,7 @@ function liveUI(){
   if(lg)lg.innerHTML=pip?(g.type==='cricket'?crBoard(g):g.type==='practice'?prBoard(g):`<div class="board">${g.p.map((q,i)=>pcard(g,q,i)).join('')}</div>`):'';
   const msgs={start:'Starting camera…',error:'Couldn’t start the camera. Allow camera access for this site and try again.',
     needcal:'Line Oche up with your board to start. Keep the phone on a stand so it doesn’t move.',
-    watch:!LV.ref?'Learning the board. Carry on as normal.':LV.cand||LV.mcand?'Dart seen…':`Watching. Throw dart ${LV.darts.length+1}.`,
+    watch:!LV.ref?'Learning the board. Carry on as normal.':LV.cand||LV.mcand?'Dart seen…':aiUp(g)?`${nm(g.p[g.cur])} is throwing.`:`Watching. Throw dart ${LV.darts.length+1}.`,
     pull:LV.extra?'Saw another dart. If one of these wasn’t thrown, tap Fix.':'Visit scored. Pull your darts out – Oche resets when the board is clear.'};
   m.textContent=LV.testing?'Light test: taking pictures of the board. This takes a few seconds.':(S.g.done?(g.type==='practice'?'Practice complete.'+(LV.state==='pull'?' Pull your darts out before going again.':''):'Game shot! '+(S.cfg.rec?'Correct any wrong scores, then tap':'Tap')+' See match stats when you’re ready.'):(msgs[LV.state]||''))+(S.cfg.dbg?' · Recording test data':'')+(REC.mr?' · ● Recording video':'');
   const fixable=camValid(),w=LV.darts.length?'cur':(fixable&&LV.lastV&&LV.lastV.length?'prev':null);
@@ -3220,7 +3328,7 @@ function fixAt(){
   if(w==='cur')p.vid=cur?LV.id:0;
   const arr=w==='past'?LV.past.darts:w==='prev'?LV.lastV:LV.darts,room=w==='cur'&&!S.g.done&&(!cur||!liveEnded())?(cur?LV.max0:liveMax()):0;
   if(p.add&&(p.n!==arr.length||arr.length>=room)||p.i!=null&&!arr[p.i]){p.i=null;p.add=false} /* the turn has changed since: pick again */
-  return{w,arr,room,cur,before:prev?LV.id:past?LV.past.id:null,who:w==='cur'&&!cur?S.g.p[S.g.cur||0].name:w==='past'?LV.past.who:LV.who};
+  return{w,arr,room,cur,before:prev?LV.id:past?LV.past.id:null,who:w==='cur'&&!cur?nextMan(S.g):w==='past'?LV.past.who:LV.who};
 }
 function fixUI(){
   let f=document.getElementById('lfix');if(!f){if(!LV.pick)return;f=document.createElement('div');f.id='lfix';liveEl.appendChild(f)}
@@ -3230,7 +3338,7 @@ function fixUI(){
 function fixHTML(){
   const F=fixAt();if(!F)return'';
   const p=LV.pick,{w,arr,room}=F,ss=liveScores(arr),many=S.g.p.length>1,ok=w==='past'||!arr.length||camValid(),
-    nowWho=F.cur?LV.who:S.g.p[S.g.cur||0].name,befWho=F.before==null?'':F.cur?LV.past.who:LV.who,
+    nowWho=F.cur?LV.who:nextMan(S.g),befWho=F.before==null?'':F.cur?LV.past.who:LV.who,
     tab=(on,v,t,who,dis)=>`<button data-l="ft" data-v="${v}" class="${on?'sel':''}" aria-pressed="${on}"${dis?' disabled':''}>${t}${many&&who?`<small>${esc(who)}</small>`:''}</button>`,
     slots=Array.from({length:Math.max(arr.length,room)},(_,i)=>i<arr.length?`<button data-l="fs" data-v="${i}" class="${p.i===i?'sel':''}" aria-pressed="${p.i===i}"><small>Dart ${i+1}</small>${ss[i].l}</button>`
       :`<button data-l="fs" data-v="${i}" class="${p.add&&i===arr.length?'sel':''}"${i>arr.length?' disabled':''} aria-pressed="${!!p.add&&i===arr.length}"><small>Dart ${i+1}</small>${i===arr.length?'Add':'–'}</button>`).join('');
@@ -3255,28 +3363,28 @@ function liveRemove(w,i){
   if(!camValid()){toast('That visit can’t be changed any more – use Undo');return}
   const l=liveScores(arr)[i].l,d=arr[i],x=w==='cur'?LV.extra:null;
   if(d.dbgId)DBG.update(d.dbgId,{final:'not thrown',fixed:true,how:'not thrown'});else recEv('not thrown',{l,dart:i+1});
-  const L=lastCam;lastCam=null;for(let k=0;k<L.n;k++)undo();
+  const L=lastCam,bn=botBack();lastCam=null;for(let k=0;k<L.n;k++)undo();
   S.toast='';LV.cand=LV.mcand=null;LV.extra=null;
   /* darts from a visit already pulled out aren't on the board any more */
   const nd=arr.filter((_,k)=>k!==i).map(q=>w==='prev'?{...q,off:true}:q);
   LV.darts=nd;LV.lastV=null;
   if(nd.length){const ds=liveScores(nd);applyCam(ds,{...L.snap,live:true});liveMark(nd);accFix(LV.id,ds)}else accFix(LV.id,[]);
-  if(x&&!S.g.done&&nd.length<LV.max0)liveDart(x);
+  if(x&&!S.g.done&&nd.length<LV.max0)liveDart(x);else botAgain(bn);
   toast(`Took off ${l}${x?` – counted ${liveScores([x])[0].l} instead`:''}`);render();liveSync();
 }
 /* The visit before this one: take this visit's darts back, put the old one right, then score this visit's darts again. */
 const pastOK=()=>!!(LV.past&&LV.darts.length&&LV.past.end===LV.v0&&camValid());
 function livePast(i,n,m,how){
   if(!pastOK()){toast('That visit can’t be changed any more – use Undo');return}
-  const P=LV.past,cur=LV.darts,L=lastCam,ds=liveScores(cur),keep={id:LV.id,max0:LV.max0},ex=LV.extra;lastCam=null;
+  const P=LV.past,cur=LV.darts,L=lastCam,ds=liveScores(cur),keep={id:LV.id,max0:LV.max0},ex=LV.extra,bn=botBack();lastCam=null;
   for(let k=0;k<L.n;k++)undo();
-  LV.darts=[];LV.lastV=P.darts;LV.id=P.id;LV.v0=P.v0;LV.max0=P.max0;lastCam={...P.cam,after:JSON.stringify(S.g)};
+  LV.darts=[];LV.lastV=P.darts;LV.id=P.id;LV.v0=P.v0;LV.max0=P.max0;BOT.n=P.bot||0;lastCam={...P.cam,after:BOT.n?S.undo[S.undo.length-BOT.n]:JSON.stringify(S.g)};
   const vn=S.g.vn;liveSet('prev',i,n,m,how);const msg=S.toast,done=S.g.done;
-  LV.past={...P,cam:lastCam,darts:LV.lastV,end:UN};
+  LV.past={...P,cam:lastCam,darts:LV.lastV,end:UN,bot:BOT.n};
   LV.lastV=null;LV.darts=cur;LV.extra=ex;LV.id=keep.id;LV.max0=keep.max0;LV.v0=UN;
-  if(!done&&S.g.vn===vn){LV.vn=vn;applyCam(ds,{...L.snap,live:true});liveMark(cur)}
+  if(!done&&S.g.vn===vn){LV.vn=vn;applyCam(ds,{...L.snap,live:true});liveMark(cur);botAgain(bn)}
   else{ /* the old visit now ends at a different dart: score the later darts one by one and leave it there */
-    for(const d of ds){if(S.g.done)break;dart(d.n,d.m)}LV.vn=S.g.vn;LV.past=null;lastCam=null}
+    for(const d of ds){botFlush();if(S.g.done)break;dart(d.n,d.m)}LV.vn=S.g.vn;LV.past=null;lastCam=null}
   render();toast(msg);liveSync();
 }
 /* how: 'out' = it was in the board and fell out, 'gone' = never thrown, but the turn has moved on so it stays as a 0 */
@@ -3291,12 +3399,12 @@ function liveSet(w,i,n,m,how){
   else if(how==='gone'){recEv('not thrown',{l:was,dart:i+1});if(arr[i].dbgId)DBG.update(arr[i].dbgId,{final:'not thrown',fixed:true,how:'not thrown'})}
   else if(arr[i].dbgId)DBG.update(arr[i].dbgId,{final:l,fixed:true,how:'picker'});
   else{arr[i].dbgId=dbgSave('fixed','changed with picker',{pts:arr[i].blob||[],t:arr[i].x!=null?[arr[i].x,arr[i].y]:null,q:0,refImg:LV.refImg},LV.frame||grabFull(),{keep:true,final:l,fixed:true,how:'picker',dartNo:i+1})}
-  const L=lastCam;lastCam=null;
+  const L=lastCam,bn=botBack();lastCam=null;
   for(let k=0;k<L.n;k++)undo();
   S.toast='';
   const ds=liveScores(arr);
   applyCam(ds,{...L.snap,live:true});
-  liveMark(arr);accFix(LV.id,ds.map((d,k)=>arr[k].out&&arr[k].was?{l:arr[k].was}:d));render();
+  liveMark(arr);accFix(LV.id,ds.map((d,k)=>arr[k].out&&arr[k].was?{l:arr[k].was}:d));botAgain(bn);render();
   toast(how==='out'?`Dart ${i+1} fell out: scores 0`:how==='gone'?`Dart ${i+1} taken off: scores 0`:`Dart ${i+1} changed to ${l}`);
   liveSync();
 }
@@ -3783,7 +3891,9 @@ const A={
   preset:v=>{Object.assign(S.cfg,PRESETS[+v][1]);if(S.cfg.teams&&S.cfg.names.length<4)while(S.cfg.names.length<4)S.cfg.names.push('Player '+(S.cfg.names.length+1));toast(PRESETS[+v][0]+' set up')},
   type:v=>{S.cfg.type=v;if(!GAMES[v].teams)S.cfg.teams=false;if(v==='killer'&&S.cfg.names.length<2)S.cfg.names.push('Player 2')},
   addp:()=>S.cfg.names.push('Player '+(S.cfg.names.length+1)),
-  rmp:v=>{S.cfg.names.splice(+v,1);S.cfg.pstart.splice(+v,1);if(S.cfg.names.length<4)S.cfg.teams=false},
+  addai:()=>{const c=S.cfg;c.ai[c.names.length]=c.aiLast||3;c.names.push('AI player')},
+  ailv:v=>{const[i,d]=v.split('|').map(Number),c=S.cfg;c.ai[i]=c.aiLast=Math.min(10,Math.max(1,(c.ai[i]||3)+d))},
+  rmp:v=>{S.cfg.names.splice(+v,1);S.cfg.ai.splice(+v,1);S.cfg.pstart.splice(+v,1);if(S.cfg.names.length<4)S.cfg.teams=false},
   teams:()=>S.cfg.teams=!S.cfg.teams,
   hcap:()=>S.cfg.hcap=!S.cfg.hcap,
   start:CFG('start',num),inMode:CFG('inMode'),out:CFG('out'),fat:CFG('fat',bool),mode:CFG('mode'),
@@ -3798,7 +3908,7 @@ const A={
   vt:v=>{S.cfg.voice[v]=S.cfg.voice[v]===false},
   vrate:v=>S.cfg.voice.rate=+v,
   vtest:()=>{say('Game on');say('One hundred and eighty!');say('Michael, you require forty')},
-  go:()=>askCam(false),
+  go:()=>{if(S.cfg.names.every((_,i)=>S.cfg.ai[i])){toast('Add at least one person to play');return}askCam(false)},
   camgo:()=>{const re=S.modal&&S.modal.re;S.modal=null;if(re)nextOrder();newGame();if(S.modal)S.modal.cam=true;else liveOpen()},
   nocam:()=>{const re=S.modal&&S.modal.re;S.modal=null;if(re)nextOrder();newGame()},
   bullw:v=>{const c=S.modal&&S.modal.cam;S.modal=null;S.g.first=v==='r'?Math.floor(Math.random()*S.g.p.length):+v;beginMatch();if(c)liveOpen()},
@@ -3813,7 +3923,7 @@ const A={
   guidecam:()=>{startDrill(GUIDE[0].d,GUIDE[0].o,GUIDE);liveOpen()},
   again:()=>{const g=S.g;if(g.chain)startDrill(GUIDE[0].d,GUIDE[0].o,GUIDE);else startDrill(g.cres[0].id,S.cfg.pr[g.cres[0].id]||{});if(S.prCam&&!LV)liveOpen()},
   qh:v=>{const[n,m]=v.split('|').map(Number);dart(n,m)},
-  undo:()=>undo(),
+  undo:()=>undoMine(),
   cancelg:()=>{S.modal={t:'cancelg'}},
   cancelOk:()=>{const pr=S.g&&S.g.type==='practice',gid=S.g&&S.g.t0;S.modal=null;if(LV)liveClose();S.g=null;S.undo=[];lastCam=null;S.scr='setup';S.tab=pr?'practice':'play';if(LK&&LK.role==='host')linkSend({t:'state',g:null});toast(pr?'Practice cancelled':'Match cancelled');upAsk(gid)},
   landscape:()=>{goLandscape()},
@@ -3867,6 +3977,7 @@ const A={
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');if(!b||b.disabled||!app.contains(b)&&!topb.contains(b))return;
   const f=A[b.dataset.a];if(!f)return;
+  if(PADS.has(b.dataset.a)&&S.scr==='game'&&!S.modal&&aiUp(S.g))return; /* the AI is throwing */
   f(b.dataset.v,b);render();
 });
 document.addEventListener('input',e=>{if(e.target.hasAttribute('data-nm')){if(S.modal)S.modal.nm=e.target.value;return}const i=e.target.dataset.i;if(i!=null&&S.scr==='setup'){S.cfg.names[+i]=e.target.value;persist()}});
@@ -3876,7 +3987,7 @@ document.addEventListener('change',e=>{
   else if(t.hasAttribute('data-fav')){S.cfg.fav=t.value;persist()}
 });
 document.addEventListener('keydown',e=>{
-  if(!S||S.scr!=='game'||!S.g||S.g.type!=='x01'||S.g.mode!=='total'||S.modal||e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
+  if(!S||S.scr!=='game'||!S.g||S.g.type!=='x01'||S.g.mode!=='total'||S.modal||aiUp(S.g)||e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
   if(/^\d$/.test(e.key))A.k(e.key);else if(e.key==='Backspace')A.del();else if(e.key==='Enter')A.ok();else return;
   e.preventDefault();render();
 });
@@ -3908,6 +4019,8 @@ const INFO=()=>{
     gotcha:'Count up from 0 to exactly 301. Land on the same score as another player and they go back to 0.'}},
   players:{n:'Players',d:'Tap a name to change it. Stats are kept under each name, so use the same spelling every time.'},
   addp:{n:'Add player',d:'Adds another person to the game. X01 and Cricket take up to 6 players, the other games up to 8.'},
+  addai:{n:'Add AI player',d:'Adds a computer player who takes turns with you. Oche throws its darts and scores them for you, so you only throw your own. Choose how good it is, from level 1 to 10.'},
+  ailv:{n:'AI level',d:'How good the AI player is. Averages are for three darts in 501, and like a real player it has good and bad turns. '+AIL.map((x,i)=>i?`Level ${i}: ${x[1].toLowerCase()}.`:'').join(' ').trim()},
   rmp:{n:'Remove player',d:'Takes this person out of the game. Their saved stats are kept.'},
   teams:{n:'Play in pairs',d:'Plays as teams of two who share one score and take turns to throw. It needs an even number of players, at least four.'},
   hcap:{n:'Handicap starts',d:'Lets each player start on a different score, so a weaker player can start closer to 0 and have a fair chance. It doesn’t apply when playing in pairs.'},
@@ -4194,7 +4307,7 @@ const start=d=>{
   const df=defaults();
   if(S.cfg&&S.cfg.dout!==undefined&&!S.cfg.out){S.cfg.out=S.cfg.dout?'double':'straight';delete S.cfg.dout}
   if(S.cfg&&S.cfg.atcBull!==undefined){if(!S.cfg.atcEnd&&!S.cfg.atcBull)S.cfg.atcEnd='20';delete S.cfg.atcBull}
-  S.cfg={...df.cfg,...S.cfg};S.cfg.voice={...df.cfg.voice,...(S.cfg.voice||{})};S.cfg.pr=S.cfg.pr||{};S.cfg.pstart=S.cfg.pstart||[];
+  S.cfg={...df.cfg,...S.cfg};S.cfg.voice={...df.cfg.voice,...(S.cfg.voice||{})};S.cfg.pr=S.cfg.pr||{};S.cfg.pstart=S.cfg.pstart||[];S.cfg.ai=S.cfg.ai||[];
   /* filming for testers is one switch, and only for people who joined */
   S.cfg.rec=S.cfg.dbg=invited()&&!!(S.cfg.rec||S.cfg.dbg);
   S.prac=S.prac||{};S.tab=S.tab||'play';S.undo=S.undo||[];S.inp=S.inp||'';S.mod=S.mod||1;S.toast='';S.modal=null;
