@@ -126,6 +126,7 @@ th{font-weight:600}
 .lstat .code{font:700 26px 'Barlow Condensed',sans-serif;color:var(--ink);letter-spacing:2px}
 .chip.flag{border:2px solid #e8a400}
 #lgame{display:none}
+.lwon{display:block;margin-bottom:8px;padding:8px 10px;border-radius:10px;background:#1a7f37;color:#fff;font-size:16px;line-height:1.3}
 #live .cin.pip{display:grid;grid-template-columns:minmax(0,1fr) min(calc(var(--vw,1vw)*42),320px);column-gap:10px;align-items:start;max-width:none}
 #live .pip .lhead{grid-column:1;grid-row:1;flex-direction:column;align-items:flex-start;gap:4px;margin:0}
 #live .pip .lhead .n{font-size:56px}
@@ -238,7 +239,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='28 Dec 2026, 2:54 PM';
+const VERSION='29 Dec 2026, 12:21 AM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -400,10 +401,14 @@ function legWon(g,pi){
   g.cur=g.ls;
   say(`Game shot, and the ${ordw(ordn)} ${what}`,'gameshot');
   toast(`${p.name} wins the ${what}`+(G.ldarts?` in ${p.ld} darts`:''));
-  resetLeg(g);callTurn(g);
+  const why=winWhy(g);resetLeg(g);
+  g.won={n:p.name,t:`wins the ${what}`,why,vn:g.vn}; /* the camera screen shows this until the next dart */
+  callTurn(g);
 }
+/* a win that may surprise: the outer ring is part of the bull in Around the Clock */
+const winWhy=g=>g.type==='atc'&&g.visit[g.visit.length-1]==='25'?'25 counts as the bull':'';
 function endMatch(g,pi){
-  g.done=true;g.win=pi;g.hid=Date.now();
+  g.done=true;g.win=pi;g.hid=Date.now();g.why=winWhy(g);
   say(g.type==='practice'?'Well done':'Game shot, and the match','gameshot');
   const G=GAMES[g.type];
   if(g.type==='practice'){pracSave(g);H.unshift({id:g.hid,t:g.hid,type:'practice',title:G.title(g),w:0,p:[{name:g.p[0].name,sc:'',avg:'',s:{...g.p[0].s}}],cres:g.cres.map(r=>({id:r.id,score:r.score,text:r.text,pb:r.pb})),mins:Math.round((Date.now()-g.t0)/60000)})}
@@ -546,7 +551,7 @@ const ATC={
   key:q=>q.s.d+' darts',
   leg(g){g.p.forEach(q=>q.t=1)},
   last:g=>g.atcBull?21:20,
-  tl:(g,t)=>t===21?'Bull':String(t),
+  tl:(g,t)=>t>ATC.last(g)?'Done':t===21?'Bull':String(t),
   dart(g,n,m){
     const p=g.p[g.cur];g.visit.push(lab(n,m));g.vd.push([n,m]);p.s.d++;p.s.dr++;p.ld++;
     const hit=p.t<=20?n===p.t:(n===25||n===50);
@@ -2019,7 +2024,7 @@ function adds(pts,g){
 function edgeDart(pts,g){
   if(pts.length<LV.area*.003||pts.length>LV.area*.05||handJust()||LV.handN>=1||LV.tPull&&Date.now()-LV.tPull<4000||ownFlight(pts))return null;
   if(LV.omask){const s=new Set(pts);for(const j of changedIn(g,LV.ref,LV.omask))s.add(j);pts=[...s]}
-  const sh=dartPick(pts);if(!sh||!sh.ok||sameDart(sh)||isRemoval(sh.sel,g))return null;
+  const sh=dartPick(pts);if(!sh||!sh.ok||sh.sel.length<LV.area*.0005||sameDart(sh)||isRemoval(sh.sel,g))return null; /* a few specks on the board next to a flight beside it are not the dart */
   const on=(t,m)=>{const[x,y]=ap(LV.Hf,t);return Math.hypot(x,y)<=R.do+m};
   if(sh.ext>=(sh.edge?1.2:2)*sh.u[2]&&on(sh.tip,4))return sh;
   /* only the flight shows: is the point, one dart length further in, on the board? */
@@ -2470,6 +2475,14 @@ function besideBoard(g){
     const m=(xx+yy)/2,d=Math.hypot((xx-yy)/2,xy),slim=Math.sqrt((m+d)/Math.max(m-d,c.length*.08)),a=Math.atan2(2*xy,xx-yy)/2,u=dartDir(mx,my);
     if(slim>(u&&u[2]>=6?3:5)&&!(u&&Math.abs(Math.cos(a)*u[0]+Math.sin(a)*u[1])>.6))continue;
     for(const j of c)pts.push(j);big=Math.max(big,c.length)}
+  /* a patterned flight shows as several pieces: count them as one when they have settled, lie side by side and take up no more room than a dart */
+  if(big<pts.length*.45&&pts.length<=LV.area*.02&&heldFor(pts)>=1){
+    const S2=new Set(pts);let top=null;
+    for(const s of pts){if(!S2.delete(s))continue;const c=[s];
+      for(let i=0;i<c.length;i++)for(let y=-3;y<=3;y++)for(let x=-3;x<=3;x++)if(S2.delete(c[i]+y*pw+x))c.push(c[i]+y*pw+x);
+      if(!top||c.length>top.length)top=c}
+    if(top.length>=pts.length*.6){let x0=1e9,x1=-1,y0=1e9,y1=-1;for(const j of pts){const x=j%pw,y=j/pw|0;x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+      const u=dartDir((x0+x1)/2,(y0+y1)/2);if(Math.hypot(x1-x0,y1-y0)<=Math.max(12,u?u[2]:12)*dartLen()*1.35)big=pts.length}}
   pts.big=big;return pts;
 }
 function changedIn(g,ref,m){
@@ -3119,6 +3132,9 @@ function liveUI(){
   const g=S.g,hd=GAMES[g.type].head(g),r=hd.hint,sc=liveScores(),tot=sc.reduce((a,d)=>a+dval(d),0);
   const h=document.getElementById('lhead'),m=document.getElementById('lmsg'),c=document.getElementById('lctl');if(!h)return;
   h.innerHTML=`${LV.state==='pull'&&!g.done?'Next: ':''}<b>${esc(hd.name)}</b> <span class="n">${esc(String(hd.big))}</span>${r?` <span class="rt">${r.join(' ')}</span>`:''}${hd.info?` <span class="lstat">${hd.info}</span>`:''}`;
+  const over=g.done&&g.type!=='practice',won=!g.done&&g.won&&g.won.vn===g.vn&&!g.visit.length?g.won:null;
+  if(over)h.innerHTML=g.draw?'<span class="n">Draw</span>':`<b>${esc(g.p[g.win].name)}</b> <span class="n">Wins!</span>${g.why?` <span class="lstat">${g.why}</span>`:''}`;
+  else if(won)h.insertAdjacentHTML('afterbegin',`<span class="lwon"><b>${esc(won.n)} ${won.t}!</b>${won.why?` ${won.why}.`:''}</span>`);
   const ended=LV.darts.length&&liveEnded();
   /* in play the camera shrinks to a box in the corner and the scoreboard takes the screen; tap the box to swap */
   const cin=h.parentElement,pip=!LV.big&&S.cal&&(LV.state==='watch'||LV.state==='pull'||LV.state==='review'),lg=document.getElementById('lgame');
@@ -3814,7 +3830,7 @@ const INFO=()=>{
   mode:{n:'Scoring',d:'How you type scores in. The live camera works with both.',v:{total:`Add up your three darts yourself and type in one total for the ${vis}. Quickest if you’re happy adding up.`,dart:'Tap where each dart landed and Oche adds it up for you. This also gives more detailed stats.'}},
   cvar:{n:'Cricket type',d:'Which version of Cricket to play. In all of them you hit each number three times to close it.',v:{standard:'Extra hits on a number you’ve closed score points for you, until everyone else has closed it. Close everything and have the most points to win.',cut:'Extra hits give points to players who haven’t closed that number, and points are bad. Lowest score wins.',noscore:'No points at all. The first to close every number wins.',tactics:'The same as Standard, with more numbers to close: 10 to 20 and the bull. Takes longer.'}},
   crounds:{n:'Round limit',d:'Stops a leg going on too long. When the limit is reached, whoever is ahead on points wins it. If points are level, it’s whoever has more hits on the numbers.',v:{0:'No limit. Play until someone wins.',15:'The leg ends after everyone has had 15 turns.',20:'The leg ends after everyone has had 20 turns.'}},
-  atcBull:{n:'Where it ends',d:'What the last target is.',v:{true:'After 20 you also have to hit the bull (the centre of the board) to win.',false:'Hit 20 and you’ve won.'}},
+  atcBull:{n:'Where it ends',d:'What the last target is.',v:{true:'After 20 you also have to hit the bull to win. The ring around it (25) counts too.',false:'Hit 20 and you’ve won.'}},
   atcFast:{n:'Speed',d:'How far one good dart moves you along.',v:{false:'Every hit moves you on by one number.',true:`A hit in the double ring (thin outer ring) moves you on 2 numbers, and in the ${tr} ring (thin middle ring) 3 numbers. A quicker game.`}},
   shR:{n:'Rounds',d:'How many numbers you play. Each round is one number, starting at 1.',v:{7:'Play numbers 1 to 7. The usual short game.',20:'Play every number from 1 to 20. A long game.'}},
   kLives:{n:'Lives',d:'How many lives each player starts with. Lose them all and you’re out.',v:{3:'The usual number.',5:'A longer game.'}},
