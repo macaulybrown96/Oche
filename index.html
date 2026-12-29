@@ -239,7 +239,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='29 Dec 2026, 12:28 AM';
+const VERSION='29 Dec 2026, 12:59 AM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -362,6 +362,7 @@ const nextOrder=()=>S.cfg.names.push(S.cfg.names.shift());
 /* a match starts with or without the camera; no question where the camera can't run */
 function askCam(re){if(navigator.mediaDevices?.getUserMedia&&camAllowed())S.modal={t:'how',re};else{if(re)nextOrder();newGame()}}
 function beginMatch(){
+  recGame();
   const g=S.g;g.ls=g.cur=g.first;resetLeg(g);S.scr='game';
   say('Game on','gameon');
   callTurn(g);
@@ -416,7 +417,7 @@ function endMatch(g,pi){
     p:g.p.map(q=>({name:q.name,sc:g.setsN>1?q.St:q.L,avg:G.key?G.key(q):'',s:{...q.s},team:!!q.m})),legs:g.legLog||[],mins:Math.round((Date.now()-g.t0)/60000)});
   H=H.slice(0,300);store(HK,H);
   if(LK&&LK.role==='host'&&g.type!=='practice')linkSend({t:'sess',h:H[0]});
-  S.scr='end';
+  S.scr='end';if(!LV)upAsk(g.t0);
 }
 /* One dart, from the pad, the photo screen or the live camera. */
 function dart(n,mm){
@@ -776,6 +777,7 @@ function startDrill(id,o,chain){
   const c=S.cfg;
   S.g={type:'practice',drill:id,chain:chain||null,ci:0,cres:[],t0:Date.now(),brk:false,legsN:1,setsN:1,leg:1,set:1,legInSet:1,first:0,ls:0,cur:0,round:1,visit:[],vd:[],vn:1,done:false,win:null,
     p:[{name:(c.names[0]||'Player 1').trim()||'Player 1',L:0,St:0,lv:0,ld:0,s:blankStats()}],pd:{o:{...DR[id].def,...o}}};
+  recGame();
   if(LV){S.g.vn=(LV.vn||0)+1;LV.lastV=null;lastCam=null} /* camera still open from the last go */
   S.undo=[];S.mod=1;S.modal=null;S.scr='game';setRO({fat:false,fav:c.fav});
   DR[id].init(S.g,S.g.pd);callTurn(S.g);
@@ -944,6 +946,17 @@ function vSess(){
   return `<button class="back" data-a="tab" data-v="stats">‹ Stats</button><p class="note">${d}${h.mins?` · ${h.mins} min`:''}</p><h2>${esc(h.title||'Match')}</h2>${body}
   <button class="alt" data-a="delsess" data-v="${h.id}">Delete this session</button>`;
 }
+function vTesting(){
+  const on=invited(),row=u=>`<div class="row2"><span>${upWhen(u)} · ${mbTxt(u.size)}${u.old&&!u.up?'<br><small class="note">From before this update, so it may already have been sent</small>':''}</span><div class="seg" style="flex:1 1 200px">${on&&!u.up?`<button data-a="upOpen" data-v="${u.key}">Upload</button>`:`<button data-a="upSave" data-v="${u.key}" data-up="${u.up}">Save files</button>`}<button data-a="upBin" data-v="${u.key}" data-up="${u.up}">Delete</button></div></div>`;
+  const wait=upWait(),kept=UPS.filter(u=>u.up==='keep');
+  return (on?`<p class="note" style="margin:0 0 8px">You’re joined as ${esc(S.cfg.invNm)}. After each game with the live camera, Oche asks if you want to upload its test data.</p>
+    <h3>Record games for testing</h3>${seg('rec',!!S.cfg.rec,[[true,'On'],[false,'Off']])}<p class="note" style="margin:8px 0">Films the board whenever the live camera is open, about 10 to 20 MB a minute.</p>
+    <h3>After uploading</h3>${seg('upKeep',!!S.cfg.upKeep,[[false,'Delete from this phone'],[true,'Keep a copy']])}`
+    :`<p class="note" style="margin:0 0 6px">Testers can upload test data from their games. It needs an invite link: ask whoever told you about Oche, then open the link on this phone.</p>`)
+    +(wait.length?`<h3 id="uplist" style="margin-top:14px">Not uploaded yet</h3>${wait.map(row).join('')}`:'')
+    +(kept.length?`<h3 style="margin-top:14px">Uploaded, copy kept</h3>${kept.map(row).join('')}`:'')
+    +(on?`<div class="seg" style="margin-top:14px"><button data-a="invShare">Share invite link</button><button data-a="invOff">Stop testing</button></div><p class="note" style="margin:8px 0 0">Anyone with the link can upload, so only share it with people who are testing Oche.</p>`:'');
+}
 function vSettings(){
   const c=S.cfg,v=c.voice;
   const tg=(k,l)=>`<button data-a="vt" data-v="${k}" class="${v[k]!==false?'sel':''}">${l}</button>`;
@@ -960,18 +973,9 @@ function vSettings(){
   ${sec('Camera',`<p class="note" style="margin:0 0 8px">The live camera uses a lot of battery and can make phones warm – keep it plugged in for long sessions.</p>`+seg('savePhotos',c.savePhotos,[[false,'Don’t save photos'],[true,'Save photos to improve scoring']])+
     `<p class="note" style="margin:8px 0">When saving, Oche keeps every photo you fix and about 1 in 5 others, cropped to the board (about 50 KB each, up to ${MAXSHOTS}). Kept on this device only. ${camN} saved now.</p>
     <div class="seg">${camN?`<button data-a="clrcam">Clear photos</button><button data-a="exportShots">Export photos</button>`:''}${S.cal?`<button data-a="forgetcal">Forget board position</button>`:''}</div>
-    <h3 style="margin-top:12px">Collect test data</h3>${seg('dbg',!!c.dbg,[[false,'Off'],[true,'On']])}
-    <p class="note" style="margin:8px 0">While on, the live camera saves the before and after pictures for every dart it spots (and anything it ignores), plus your fixes. Export the file and send it to the developer. ${dbgN} saved (up to ${MAXDBG}, about 80 KB each).</p>
-    ${dbgN&&invited()?'<button class="big" data-a="sendDbg">Send test data</button>':''}
-    ${dbgN?`<div class="seg"><button data-a="exportDbg">Export test data</button><button data-a="clrDbg">Clear test data</button></div>`:''}
-    <h3 style="margin-top:12px">Developer tool: record the camera</h3>${seg('rec',!!c.rec,[[false,'Off'],[true,'On']])}
-    <p class="note" style="margin:8px 0">While on, the live camera films the board for the whole time it’s open, along with a log of every dart it spotted, ignored or you fixed. Export it and send both files to the developer, who can play the match back through Oche dart by dart. About 10 to 20 MB a minute; the latest recording is kept on this device, and the one before it until the new one is 3 minutes long.${recMB?` Saved now: ${recMB.toFixed(1)} MB.`:''}</p>
-    ${recMB&&invited()?`<button class="big" data-a="sendRec">Send recording</button>${recN>1?'<button class="alt" data-a="sendRecPrev">Send the one before</button>':''}`:''}
-    ${recMB?`<div class="seg"><button data-a="exportRec">Export recording</button>${recN>1?`<button data-a="exportRecPrev">Export the one before</button>`:''}<button data-a="clrRec">Delete recording</button></div>`:''}
-    <h3 style="margin-top:12px">Send to the developer</h3>
-    ${invited()?`<p class="note" style="margin:0 0 8px">You’re joined as ${esc(S.cfg.invNm)}. ${recMB||dbgN?'The Send buttons are above.':'Send buttons appear above once a recording or test data is saved on this phone.'}</p><div class="seg"><button data-a="invShare">Share invite link</button><button data-a="invOff">Turn sending off</button></div><p class="note" style="margin:8px 0">Anyone with the link can send recordings, so only share it with people who are testing Oche.</p>`:'<p class="note" style="margin:0 0 6px">Testers can send recordings and test data straight from here. It needs an invite link: ask whoever told you about Oche, then open the link on this phone.</p>'}
     <h3 style="margin-top:12px">Camera accuracy (testing)</h3>${accLine('one','One phone')+accLine('two','Two phones')||'<p class="note" style="margin:0 0 6px">Play a few visits with the live camera and the results show here.</p>'}
     ${(S.acc||[]).length?`<div class="seg"><button data-a="accReset">Reset accuracy</button></div>`:''}`)}
+  ${sec('Testing Oche',vTesting())}
   <p class="note" style="text-align:center">Oche version: ${VERSION}</p>`;
 }
 /* player cards for each game */
@@ -1034,18 +1038,22 @@ function statRows(g){
   const rows=GAMES[g.type].stats(g);if(!rows.length)return'';
   return `<div class="tw"><table><thead><tr><th></th>${g.p.map(q=>`<th>${esc(q.name)}</th>`).join('')}</tr></thead><tbody>${rows.map(([l,f])=>`<tr><td>${l}</td>${g.p.map(q=>`<td>${f(q.s)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
+/* shown if they went back from the question to correct something, or left it for later */
+const upCard=g=>invited()&&upGet(g.t0)?`<div class="sec"><h3>Test data from this game</h3><p class="note" style="margin:0 0 8px">Not uploaded yet. Correct any wrong scores first.</p><button class="big" data-a="upOpen" data-v="${g.t0}">Upload test data</button></div>`:'';
+const upBar=()=>{const n=invited()&&S.tab!=='settings'?upWait().length:0;return n?`<div class="hint" style="margin:0 0 12px"><span style="flex:1">${n>1?n+' games have':'A game has'} test data you haven’t uploaded.</span><button class="btn pri" style="width:auto;flex:none" data-a="upList">See</button></div>`:''};
 function vEnd(){
   const g=S.g,G=GAMES[g.type];
   if(g.type==='practice'){
     return `<p class="note">Practice complete</p><div class="win">${esc(G.title(g))}</div>
     ${g.cres.map(r=>`<div class="sec"><h3>${DR[r.id].name}</h3><p class="res">${esc(r.text)}</p>${r.pb?`<p class="pbn">New personal best! (was ${r.prev})</p>`:S.prac[r.id]&&S.prac[r.id].best!=null?`<p class="note">Personal best: ${S.prac[r.id].best}</p>`:''}</div>`).join('')}
-    <button class="big" data-a="again">Go again</button><button class="alt" data-a="tab" data-v="practice">Practice menu</button><button class="alt" data-a="undo">Undo last dart</button>`;
+    ${upCard(g)}<button class="big" data-a="again">Go again</button><button class="alt" data-a="tab" data-v="practice">Practice menu</button><button class="alt" data-a="undo">Undo last dart</button>`;
   }
   const w=g.p[g.win],sc=g.p.map(q=>g.setsN>1?q.St:q.L).join('–');
   return `<p class="note">Game shot and the match</p><div class="win">${g.draw?'Draw – ':''}${esc(w.name)} wins${G.legs!==false&&(g.legsN>1||g.setsN>1)?' '+sc:''}</div>
   <p class="note">${esc(G.title(g))} · ${g.setsN>1?(g.fmt==='best'?'best of '+g.sets+' sets':'first to '+g.sets+' sets'):(g.fmt==='best'?'best of '+g.legs+' legs':'first to '+g.legs+' leg'+(g.legs>1?'s':''))}</p>
   <div class="sec">${statRows(g)}</div>
   ${legTable(g.type,g.p,g.legLog)}
+  ${upCard(g)}
   <button class="big" data-a="rematch">Rematch</button>
   <button class="alt" data-a="tab" data-v="play">New match</button>
   ${camValid()?`<button class="alt" data-a="camfix">Wrong? Fix last photo</button>`:''}
@@ -1065,18 +1073,24 @@ function vModal(){
   }else if(m.t==='dbl'){
     b=`<h2>${m.bust?'Bust – ':''}darts at a double?</h2>${seg('dbl','',[0,1,2,3].map(x=>[x,x]))}<p class="note">Used for checkout %. Turn this off in Settings.</p><button class="alt" data-a="mx">Cancel</button>`;
   }else if(m.t==='files'){
-    b=`<h2>Save your ${m.what}</h2><p class="note">It’s a big one, so it comes in ${SAVES.length} files that are small enough to upload. Tap each one to save it, then send them all.</p>
+    b=`<h2>Save your ${m.what}</h2><p class="note">It comes in ${SAVES.length} files. Tap each one to save it to this phone.</p>
     ${SAVES.map((f,i)=>`<button class="alt" data-a="saveFile" data-v="${i}">${f.done?'✓ Saved: ':''}${f.l} (${mbTxt(f.b.size)})</button>`).join('')}<button class="big" data-a="mx">Done</button>`;
   }else if(m.t==='invite'){
-    b=`<h2>Help test Oche?</h2><p class="note">You’ve been invited to send your camera recordings and test data to Oche’s developer. ${SENDTO}</p><p class="note">Nothing is sent until you tap Send, and you’re asked each time. Your name and the time are kept with what you send, so the developer can see who’s helping.</p>
+    b=`<h2>Help test Oche?</h2><p class="note">You’ve been invited to send your camera recordings and test data to Oche’s developer. While you’re joined, Oche films the board whenever the live camera is open, with no sound. After each game it asks if you want to upload that.</p><p class="note">${SENDTO} Nothing is sent unless you say yes. Your name and the time are kept with what you send, so the developer can see who’s helping.</p>
     <h3 class="note">Your first name or a nickname</h3><input data-nm style="width:100%;box-sizing:border-box;font-size:17px;padding:11px 12px;border:1px solid #8886;border-radius:10px;margin-bottom:10px" maxlength="24" autocomplete="off" aria-label="Your first name or a nickname" value="${esc(m.nm)}"><button class="big" data-a="invOk">Join</button><button class="alt" data-a="mx">No thanks</button>`;
   }else if(m.t==='invlink'){
     b=`<h2>Invite link</h2><p class="note">Hold the link to copy it.</p><p style="overflow-wrap:anywhere;user-select:all;-webkit-user-select:all">${esc(m.url)}</p><button class="big" data-a="mx">Done</button>`;
-  }else if(m.t==='send'&&SEND){
-    const J=SEND,w=J.kind==='camera'?'recording':'test data';
-    b=J.st==='done'?`<h2>Sent</h2><p class="note">Thank you! Your ${w} arrived safely. It’s still on this phone too, until you delete it.</p><button class="big" data-a="mx">Done</button>`
-    :J.st==='go'?`<h2>Sending your ${w}…</h2><progress id="sendp" max="1" value="${J.sent/J.total}" style="width:100%"></progress><p class="note" id="sendt">${mbTxt(J.sent)} of ${mbTxt(J.total)}</p><p class="note">Keep Oche open on the screen until it’s done.</p><button class="alt" data-a="mx">Stop</button>`
-    :`<h2>${J.st==='fail'?'Not sent yet':`Send your ${w}?`}</h2>${J.st==='fail'?`<p class="note">${J.err} What’s already sent is kept, so trying again carries on from there.</p>`:`<p class="note">${J.kind==='camera'?'This is everything the camera filmed, including anyone who walked into the picture. There’s no sound.':'These are the before and after pictures of each dart, and may show anyone in front of the board.'}</p><p class="note">${SENDTO}</p>`}<p class="note">${PHTXT[J.ph.phone]}</p><p class="note">${mbTxt(J.total)}${J.total>2e7?'. Best on Wi-Fi.':''}</p><button class="big" data-a="sendGo">${J.st==='fail'?'Try again':'Send'}</button><button class="alt" data-a="mx">Cancel</button>`;
+  }else if(m.t==='up'){
+    const u=upGet(m.key,m.up||''),fix=S.scr==='end'&&g&&g.t0===m.key;
+    if(m.st==='done')b=`<h2>Uploaded</h2><p class="note">Thank you! It all arrived safely. ${m.kept?'A copy is still on this phone. You can delete it in Settings.':'It’s been deleted from this phone.'}</p><button class="big" data-a="mx">Done</button>`;
+    else if(m.st==='go'&&SEND)b=`<h2>Uploading…</h2><progress id="sendp" max="1" value="${SEND.sent/SEND.total}" style="width:100%"></progress><p class="note" id="sendt">${mbTxt(SEND.sent)} of ${mbTxt(SEND.total)}</p><p class="note">Keep Oche open on the screen until it’s done.</p><button class="alt" data-a="mx">Stop</button>`;
+    else if(m.st==='prep')b='<h2>Getting it ready…</h2>';
+    else if(m.st==='fail')b=`<h2>Not uploaded yet</h2><p class="note">${m.err} It’s all still on this phone. Trying again carries on from where it stopped.</p><button class="big" data-a="upRetry">Try again</button><button class="alt" data-a="mx">Later</button><button class="alt" data-a="upSave" data-v="${m.key}">Save the files instead</button>`;
+    else if(m.st==='sure')b=`<h2>Are you sure?</h2><p class="note">${m.up?'Oche will delete this phone’s copy of the video and test data. What you uploaded isn’t affected.':'Oche will delete the video and test data from this game. It can’t be uploaded or brought back afterwards.'}</p><button class="big" data-a="upBack">Go back</button><button class="alt" data-a="upDel">Yes, delete it</button>`;
+    else b=`<h2>Upload test data?</h2>${u&&S.scr!=='end'?`<p class="note">From ${upWhen(u)}</p>`:''}<p><b>Only upload if every wrong score was corrected.</b> A game with mistakes left in it can’t be used.</p>
+      <p class="note">This sends the video of the game, with no sound, and what the camera saw for each dart. It may show anyone who walked into the picture. ${SENDTO}</p>
+      <p class="note">${u?mbTxt(u.size):''}${u&&u.size>2e7?', best on Wi-Fi':''}. ${S.cfg.upKeep?'A copy stays on this phone.':'It’s deleted from this phone once it has all arrived.'}</p>
+      <button class="big" data-a="upGo">Upload test data</button><button class="alt" data-a="upNo">No</button>${fix?'<button class="alt" data-a="mx">Go back and correct a score</button>':''}`;
   }else if(m.t==='hostlink'){
     const st=!LK?'Starting…':LK.status==='linked'?(LK.pm==='cam'?'Second camera linked':'Phone linked – stats will be shared'):LK.status==='wait'?'Waiting for the other phone…':LK.status==='error'?'Couldn’t link: '+(LK.err||''):'Connecting…';
     b=`<h2>Link a phone</h2><p class="note">On the other phone: open Oche → <b>Join a game</b> → enter this code.</p><div class="disp"><span class="n">${LK&&LK.code||'······'}</span></div><p class="lstat ${peerOn()?'on':''}">${esc(st)}</p>
@@ -1093,7 +1107,7 @@ function vModal(){
   }else if(m.t==='delsess'){
     b=`<h2>Delete this session?</h2><p class="note">Its stats will be taken out of the player totals. This can’t be undone.</p><button class="big" data-a="delsessOk">Delete</button><button class="alt" data-a="mx">Cancel</button>`;
   }else if(m.t==='cancelg'){
-    b=`<h2>Cancel this ${S.g&&S.g.type==='practice'?'practice':'match'}?</h2><p class="note">It won’t be saved to anyone’s stats. This can’t be undone.</p><button class="big" data-a="cancelOk">Cancel ${S.g&&S.g.type==='practice'?'practice':'match'}</button><button class="alt" data-a="mx">Keep playing</button>`;
+    b=`<h2>Cancel this ${S.g&&S.g.type==='practice'?'practice':'match'}?</h2><p class="note">It won’t be saved to anyone’s stats. This can’t be undone.</p>${invited()&&S.cfg.rec&&S.g&&(REC.gid===S.g.t0||upGet(S.g.t0))?'<p class="note">Oche will then ask about uploading its test data. Correct any wrong scores first.</p>':''}<button class="big" data-a="cancelOk">Cancel ${S.g&&S.g.type==='practice'?'practice':'match'}</button><button class="alt" data-a="mx">Keep playing</button>`;
   }else if(m.t==='clr'){
     b=`<h2>Clear all match history?</h2><p class="note">This can’t be undone.</p><button class="big" data-a="clrOk">Clear history</button><button class="alt" data-a="mx">Cancel</button>`;
   }
@@ -1114,7 +1128,7 @@ function render(){
   const g=S.g,inGame=(S.scr==='game'||S.scr==='end')&&g;
   sub.textContent=S.scr==='game'&&g?(g.type==='practice'?'practice':`${GAMES[g.type].title(g)} · ${g.setsN>1?'Set '+g.set+' · ':''}Leg ${g.leg}`):'darts scorer';
   topb.innerHTML=S.scr==='game'?`<button data-a="undo" ${S.undo.length?'':'disabled'}>Undo</button> <button data-a="cancelg">Cancel</button> <button data-a="menu">Menu</button>`:'';
-  const body=S.scr==='join'?vJoin():S.scr==='sess'?vSess():S.scr==='game'&&g?vGame():S.scr==='end'&&g?vEnd():(tabs()+newVersionBar()+({play:vPlay,practice:vPractice,stats:vStats,settings:vSettings}[S.tab]||vPlay)());
+  const body=S.scr==='join'?vJoin():S.scr==='sess'?vSess():S.scr==='game'&&g?vGame():S.scr==='end'&&g?vEnd():(tabs()+newVersionBar()+upBar()+({play:vPlay,practice:vPractice,stats:vStats,settings:vSettings}[S.tab]||vPlay)());
   app.innerHTML=body+vModal()+(S.toast?`<div class="toast">${esc(S.toast)}</div>`:'');
   persist();linkState();
 }
@@ -1457,7 +1471,9 @@ function liveClose(){
   clearTimeout(LV.timer);recStop();
   if(LV.stream)LV.stream.getTracks().forEach(t=>t.stop());
   try{LV.wake?.release()}catch(e){}
+  const gid=gameId(),over=LV.helper?!JG||JG.done||!peerOn():S.g&&S.g.done;
   LV=null;liveEl.hidden=true;liveEl.innerHTML='';document.body.style.overflow='';render();
+  if(over)upAsk(gid||REC.gid);
 }
 function livePrep(keep){
   const v=LV.video;if(!v)return;
@@ -3147,7 +3163,7 @@ function liveUI(){
     needcal:'Line Oche up with your board to start. Keep the phone on a stand so it doesn’t move.',
     watch:!LV.ref?'Learning the board. Carry on as normal.':LV.cand||LV.mcand?'Dart seen…':`Watching. Throw dart ${LV.darts.length+1}.`,
     pull:LV.extra?'Saw another dart. If one of these wasn’t thrown, tap Fix.':'Visit scored. Pull your darts out – Oche resets when the board is clear.'};
-  m.textContent=LV.testing?'Light test: taking pictures of the board. This takes a few seconds.':(S.g.done?(g.type==='practice'?'Practice complete.'+(LV.state==='pull'?' Pull your darts out before going again.':''):'Game shot! Tap See match stats when you’re ready.'):(msgs[LV.state]||''))+(S.cfg.dbg?' · Recording test data':'')+(REC.mr?' · ● Recording video':'');
+  m.textContent=LV.testing?'Light test: taking pictures of the board. This takes a few seconds.':(S.g.done?(g.type==='practice'?'Practice complete.'+(LV.state==='pull'?' Pull your darts out before going again.':''):'Game shot! '+(S.cfg.rec?'Correct any wrong scores, then tap':'Tap')+' See match stats when you’re ready.'):(msgs[LV.state]||''))+(S.cfg.dbg?' · Recording test data':'')+(REC.mr?' · ● Recording video':'');
   const fixable=camValid(),w=LV.darts.length?'cur':(fixable&&LV.lastV&&LV.lastV.length?'prev':null);
   const arr=w==='cur'?LV.darts:w==='prev'?LV.lastV:[],ss=liveScores(arr),st=ss.reduce((a,d)=>a+dval(d),0);
   const chips=arr.length?`<div class="chips">${w==='prev'?'<span class="lab">Last visit</span>':''}${ss.map((d,i)=>`<button class="chip${arr[i].flag?' flag':''}" data-l="pick" data-w="${w}" data-v="${i}" aria-label="Change ${d.l}">${d.l}</button>`).join('')}<span class="chip ctot">= ${st}</span></div>`:'';
@@ -3307,7 +3323,7 @@ function linkSend(o){try{if(LK&&LK.conn&&LK.conn.open)LK.conn.send(o)}catch(e){}
 function linkStop(){if(!LK)return;try{LK.conn&&LK.conn.close()}catch(e){}try{LK.peer&&LK.peer.destroy()}catch(e){}LK=null;if(PEND)fuseNow();linkRefresh()}
 function linkRefresh(){recRole();if(LV&&LV.helper)helperUI();else if(LV)liveUI();if(S&&(S.scr==='join'||S.scr==='game'||S.modal&&S.modal.t==='hostlink'))render()}
 /* host: share the scoreboard as it changes (a few times a second at most) */
-function linkState(){if(!LK||LK.role!=='host'||LK.status!=='linked'||!S.g||S.g.type==='practice')return;clearTimeout(lkT);lkT=setTimeout(()=>{const{legLog,vlog,...g}=S.g;linkSend({t:'state',g,scr:S.scr})},150)}
+function linkState(){if(!LK||LK.role!=='host'||LK.status!=='linked'||!S.g||S.g.type==='practice')return;clearTimeout(lkT);lkT=setTimeout(()=>{if(!S.g)return;const{legLog,vlog,...g}=S.g;linkSend({t:'state',g,scr:S.scr})},150)}
 async function linkHost(){
   linkStop();LK={role:'host',status:'connecting'};linkRefresh();
   let P;try{P=await loadPeer()}catch(e){LK.status='error';LK.err='no internet';linkRefresh();return}
@@ -3334,7 +3350,7 @@ function saveShared(rec){if(!rec||H.some(x=>x.id===rec.id))return;H.unshift({...
 function onLinkData(m){
   if(!m)return;
   if(LK&&LK.role==='helper'){
-    if(m.t==='state'){JG=m.g;if(JG)JG.scr=m.scr;if(LV&&LV.helper)helperUI();if(S.scr==='join')render()}
+    if(m.t==='state'){const was=JG&&!JG.done&&JG.t0;JG=m.g;if(JG)JG.scr=m.scr;recGame();if(was&&!LV&&(!JG||JG.done||JG.t0!==was))upAsk(was);if(LV&&LV.helper)helperUI();if(S.scr==='join')render()}
     else if(m.t==='sess')saveShared(m.h);
     else if(m.t==='del'){H=H.filter(x=>x.id!==m.id);store(HK,H);render()}
     return;
@@ -3445,8 +3461,8 @@ const accLine=(m,lab)=>{const s=accStats(m);return s.n?`<p class="note" style="m
 /* ---------- export saved photos (one JSON file with images and dart positions) ---------- */
 /* ---------- test data: everything the camera saw for each dart ----------
    Before/after pictures, the shape it found, where it put the tip, and what the dart
-   really was once someone fixed it. Kept on this phone until exported. */
-const MAXDBG=150;let dbgN=0;
+   really was once someone fixed it. Kept on this phone until the game's question about uploading is answered. */
+const MAXDBG=500;
 const DBG={
   put:o=>DB.tx('readwrite',s=>s.put(o),'dbg'),
   get:id=>DB.tx('readonly',s=>s.get(id),'dbg'),
@@ -3458,9 +3474,13 @@ const DBG={
 };
 /* ---------- developer tool: film the camera ----------
    Records the live camera's own picture (not the screen) in 5-second pieces straight into storage, so a long match
-   or a crash loses nothing, plus a timed log of what the camera decided. The latest recording is kept, and the one
-   before it until the new one is 3 minutes long. */
-const REC={mr:null,sid:0,seq:0,t0:0,ev:[],type:''};let recMB=0,recN=0;
+   or a crash loses nothing, plus a timed log of what the camera decided. Every game that's still waiting
+   for an answer about uploading is kept with it, up to 1.5 GB. */
+const REC={mr:null,sid:0,seq:0,t0:0,ev:[],type:'',gid:null,done:Promise.resolve()};
+/* the game being filmed, by its start time. A second phone gets it from the main one, so both phones' data carries the same number */
+const gameId=()=>LV&&LV.helper?(JG&&JG.t0)||null:(S.g&&S.g.t0)||null;
+/* the camera can stay open from one game to the next: start a new recording for each */
+function recGame(){if(!REC.mr)return;const k=gameId();if(!k||k===REC.gid)return;if(REC.gid){recStop();recStart()}else{REC.gid=k;recSaveEv()}}
 function recEv(type,o){if(!REC.mr)return;REC.ev.push({t:Math.round(performance.now()-REC.t0),type,...o});if(REC.ev.length%10===0)recSaveEv()}
 /* which phone this is: on its own, or the first (keeps score) or second of two linked cameras. Both phones know the link code,
    so it ties their recordings of one game together. Noted while filming, since phones can be linked or unlinked midway. */
@@ -3470,26 +3490,28 @@ function recRole(){if(!REC.mr)return;const q=phoneNow(),k=q.phone+q.pair;if(k===
 function phoneLabel(a){const s=new Set(a.map(x=>x&&x.phone).filter(Boolean)),pairs=[...new Set(a.map(x=>x&&x.pair).filter(Boolean))];if(s.has('first')||s.has('second'))s.delete('single');
   return{phone:!s.size?'unknown':s.size>1?'mixed':[...s][0],pairs}}
 const PHTAG={single:'-single-phone',first:'-1st-phone',second:'-2nd-phone',mixed:'-both-phones',unknown:''};
-const PHTXT={single:'Labelled as: one phone on its own.',first:'Labelled as: first phone of two.',second:'Labelled as: second phone of two.',mixed:'Labelled dart by dart: this phone has been both the first and the second of two.',unknown:'Made before Oche noted which phone was filming, so it has no phone label.'};
-function recSaveEv(){if(REC.sid)DB.tx('readwrite',s=>s.put({id:REC.sid+'-log',sid:REC.sid,kind:'log',ev:REC.ev.slice(),type:REC.type}),'rec')}
-function recDrop(keep){return DB.tx('readwrite',s=>{const q=s.openCursor();q.addEventListener('success',()=>{const c=q.result;if(c){if(c.value.sid!==keep)c.delete();c.continue()}});return q},'rec')}
+function recSaveEv(){if(REC.sid)DB.tx('readwrite',s=>s.put({id:REC.sid+'-log',sid:REC.sid,kind:'log',gid:REC.gid,ev:REC.ev.slice(),type:REC.type}),'rec')}
+/* past 1.5 GB the oldest go: first copies of what was already uploaded, then games never answered for */
+async function recTrim(){
+  await upsCount();const now=gameId();let n=UPS.reduce((t,u)=>t+u.size,0);
+  for(const u of[...UPS].filter(u=>u.key!==now).sort((a,b)=>(a.up?0:1)-(b.up?0:1)||a.t-b.t)){if(n<=1.5e9)break;await upDrop(u);n-=u.size}
+}
 function recStart(){
   if(!S.cfg.rec||!LV||!LV.stream||REC.mr||typeof MediaRecorder==='undefined')return;
   const type=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm','video/mp4'].find(t=>{try{return MediaRecorder.isTypeSupported(t)}catch(e){return false}})||'';
   let mr;try{mr=new MediaRecorder(new MediaStream(LV.stream.getVideoTracks()),{...(type?{mimeType:type}:{}),videoBitsPerSecond:LV.vw*LV.vh>1e6?3000000:1500000})}catch(e){toast('This phone can’t record the camera');return}
   const sid=Date.now();REC.mr=mr;REC.sid=sid;REC.seq=0;REC.t0=performance.now();REC.ev=[];REC.type=mr.mimeType||type||'video/webm';
-  /* keep the one before until this one is 3 minutes long, so a quick look at the camera doesn't wipe a whole match */
-  recAll().then(a=>{const ids=[...new Set(a.map(r=>r.sid))].filter(x=>x!==sid).sort((x,y)=>y-x);if(ids.length>1)DB.tx('readwrite',st=>{const q=st.openCursor();q.addEventListener('success',()=>{const c=q.result;if(c){if(c.value.sid!==sid&&c.value.sid!==ids[0])c.delete();c.continue()}});return q},'rec')});
-  mr.ondataavailable=e=>{if(e.data&&e.data.size){if(REC.seq===36)recDrop(sid);const id=sid*1000+REC.seq++;DB.tx('readwrite',s=>s.put({id,sid,kind:'chunk',blob:e.data}),'rec')}};
-  const rt=REC.t0;mr.onstop=()=>{if(performance.now()-rt<5000){if(REC.sid===sid)REC.sid=0;setTimeout(()=>DB.tx('readwrite',st=>{const q=st.openCursor();q.addEventListener('success',()=>{const c=q.result;if(c){if(c.value.sid===sid)c.delete();c.continue()}});return q},'rec').then(recCount),600);return}if(REC.sid===sid){recSaveEv();if(REC.mr===mr)REC.mr=null;setTimeout(recCount,500)}};
-  try{mr.start(5000)}catch(e){REC.mr=null;return}
+  REC.gid=gameId();let fin;REC.done=new Promise(r=>fin=r);
+  mr.ondataavailable=e=>{if(e.data&&e.data.size){const id=sid*1000+REC.seq++;DB.tx('readwrite',s=>s.put({id,sid,kind:'chunk',blob:e.data}),'rec')}};
+  const rt=REC.t0;mr.onstop=()=>{if(performance.now()-rt<5000){if(REC.sid===sid)REC.sid=0;setTimeout(()=>DB.tx('readwrite',st=>{const q=st.openCursor();q.addEventListener('success',()=>{const c=q.result;if(c){if(c.value.sid===sid)c.delete();c.continue()}});return q},'rec').then(fin),600);return}if(REC.sid===sid){recSaveEv();if(REC.mr===mr)REC.mr=null}fin()};
+  try{mr.start(5000)}catch(e){REC.mr=null;fin();return}
+  recTrim();
   let cp={};try{cp=LV.track.getCapabilities?.()||{}}catch(e){}
   recEv('start',{caps:camCaps(cp),ev:LV.ev||0,oche:VERSION,vw:LV.vw,vh:LV.vh,cal:S.cal,ua:navigator.userAgent,game:S.g?S.g.type:null,board:S.cfg.board});
-  REC.role='';recRole();
+  REC.role='';recRole();recSaveEv();
 }
 function recStop(){const mr=REC.mr;if(!mr)return;recEv('stop',{});recSaveEv();try{if(mr.state!=='inactive')mr.stop()}catch(e){}REC.mr=null}
 async function recAll(){return await DB.tx('readonly',s=>s.getAll(),'rec')||[]}
-function recCount(){recAll().then(a=>{recN=new Set(a.filter(r=>r.kind==='chunk').map(r=>r.sid)).size;recMB=a.reduce((t,r)=>t+(r.blob?r.blob.size:0),0)/1048576;if(S&&S.scr==='setup'&&S.tab==='settings')render()})}
 /* ---------- exports in parts ----------
    Upload sites turn very big files away, so a long recording is saved as several smaller videos. A recording is a short
    header followed by many self-contained pieces a few seconds long. Each part is that header plus whole pieces, so it
@@ -3513,30 +3535,21 @@ async function videoParts(b,mp4,max=MAXPART){
     out.push(new Blob([head,b.slice(at,cut)],{type:b.type}));at=cut}
   out.push(new Blob([head,b.slice(at)],{type:b.type}));return out;
 }
-const mbTxt=n=>n<1e5?'small':n<1048576*10?(n/1048576).toFixed(1)+' MB':Math.round(n/1048576)+' MB';
+const mbTxt=n=>n<1e5?'under 1 MB':n<1048576*10?(n/1048576).toFixed(1)+' MB':Math.round(n/1048576)+' MB';
 function saveBlob(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 /* more than a couple of files: phones block a run of downloads from one tap, so list them and save each with its own tap */
 let SAVES=[];
 function askSave(what,files){SAVES=files;S.toast='';S.modal={t:'files',what};render()}
-async function recFiles(prev,whole){
-  const all=await recAll();const ch=all.filter(r=>r.kind==='chunk').sort((a,b)=>a.id-b.id);if(!ch.length){toast('No recording yet');render();return null}
-  const sids=[...new Set(ch.map(r=>r.sid))].sort((a,b)=>b-a),sid=prev?sids[1]:sids[0];if(!sid){toast('No earlier recording');render();return null}
+const stampOf=t=>{t=new Date(t);return`${t.getFullYear()}${String(t.getMonth()+1).padStart(2,'0')}${String(t.getDate()).padStart(2,'0')}-${String(t.getHours()).padStart(2,'0')}${String(t.getMinutes()).padStart(2,'0')}`};
+async function recFiles(sid,whole){
+  const all=await recAll(),ch=all.filter(r=>r.kind==='chunk').sort((a,b)=>a.id-b.id);
   const parts=ch.filter(r=>r.sid===sid),log=all.find(r=>r.kind==='log'&&r.sid===sid);
   const type=(log&&log.type)||parts[0].blob.type||'video/webm',ext=/mp4/.test(type)?'mp4':'webm';
-  const t=new Date(sid),stamp=`${t.getFullYear()}${String(t.getMonth()+1).padStart(2,'0')}${String(t.getDate()).padStart(2,'0')}-${String(t.getHours()).padStart(2,'0')}${String(t.getMinutes()).padStart(2,'0')}`;
+  const stamp=stampOf(sid);
   const all1=new Blob(parts.map(r=>r.blob),{type}),video=whole?[all1]:await videoParts(all1,ext==='mp4'),n=video.length,ph=phoneLabel((log?log.ev:[]).filter(e=>e.type==='phone')),base=`oche-camera-${stamp}${PHTAG[ph.phone]}`,names=video.map((v,i)=>`${base}${n>1?`-part${i+1}of${n}`:''}.${ext}`);
-  const lg=new Blob([JSON.stringify({app:'oche',kind:'camera-recording-log',version:1,oche:VERSION,ua:navigator.userAgent,started:sid,...ph,parts:names,events:log?log.ev:[]})],{type:'application/json'}),ln=`${base}-log.json`;
+  const lg=new Blob([JSON.stringify({app:'oche',kind:'camera-recording-log',version:1,oche:VERSION,ua:navigator.userAgent,started:sid,game:log&&log.gid||null,...ph,parts:names,events:log?log.ev:[]})],{type:'application/json'}),ln=`${base}-log.json`;
   return{stamp,video,names,n,lg,ln,ph};
 }
-async function exportRec(prev){
-  if(window.top!==window){toast('Open Oche from its web link to export the recording');render();return}
-  const q=await recFiles(prev);if(!q)return;const{video,names,n,lg,ln}=q;
-  if(n>1){askSave('recording',[{l:'Log',b:lg,n:ln},...video.map((b,i)=>({l:`Video part ${i+1} of ${n}`,b,n:names[i]}))]);return}
-  /* the small log first: phones often block a second download, and the video is the one people notice missing */
-  saveBlob(lg,ln);setTimeout(()=>saveBlob(video[0],names[0]),1200);
-  toast('Saving 2 files: the video and its -log.json. If Chrome asks, allow multiple downloads');render();
-}
-function dbgCount(){DBG.count().then(n=>{dbgN=n||0;if(S&&S.scr==='setup'&&S.tab==='settings')render()})}
 const jpg=(cv,max=720)=>new Promise(res=>{if(!cv)return res(null);const k=Math.min(1,max/Math.max(cv.width,cv.height)),c=document.createElement('canvas');c.width=Math.round(cv.width*k);c.height=Math.round(cv.height*k);c.getContext('2d').drawImage(cv,0,0,c.width,c.height);c.toBlob(b=>res(b),'image/jpeg',.78)});
 function dbgSave(kind,reason,c,after,extra){
   if(!LV)return null;
@@ -3546,8 +3559,8 @@ function dbgSave(kind,reason,c,after,extra){
   const step=Math.max(1,Math.ceil(c.pts.length/1500)),blob=[];for(let i=0;i<c.pts.length;i+=step){const j=c.pts[i];blob.push([j%pw,(j/pw|0)])}
   const lbl=c.t&&LV.Hf?hit(ap(LV.Hf,c.t)).l:'';
   const meta={id,t:Date.now(),kind,reason,auto:lbl,final:kind==='dart'?lbl:null,fixed:false,vw:LV.vw,vh:LV.vh,pw,ph:LV.ph,cal:S.cal,tip:c.t,q:c.q,n:c.pts.length,big:c.pts.big||0,area:LV.area,thr:thr(),nz:LV.nz,
-    board:S.cfg.board,game:S.g?S.g.type:null,blob,helper:!!LV.helper,ev:LV.ev||0,...phoneNow(),moves:LV.moves||0,rej:LV.rej||0,...(extra||{})};
-  Promise.all([jpg(c.refImg),jpg(after)]).then(([b,a])=>DBG.put({...meta,before:b,after:a})).then(()=>DBG.trim()).then(dbgCount);
+    board:S.cfg.board,game:S.g?S.g.type:null,blob,helper:!!LV.helper,ev:LV.ev||0,...phoneNow(),gid:gameId(),moves:LV.moves||0,rej:LV.rej||0,...(extra||{})};
+  DBG.busy=Promise.all([DBG.busy,Promise.all([jpg(c.refImg),jpg(after)]).then(([b,a])=>DBG.put({...meta,before:b,after:a})).then(()=>DBG.trim())]).catch(()=>{});
   return id;
 }
 /* ---------- light test ----------
@@ -3572,34 +3585,31 @@ async function lightTest(){
       /* the put-together picture is saved four times as bright, which keeps the fine steps in the dark parts */
       const im=x.createImageData(w,h);for(let a=0,b=0;b<sum.length;a+=4,b+=3){for(let q=0;q<3;q++)im.data[a+q]=Math.min(255,Math.round(sum[b+q]*4/N));im.data[a+3]=255}x.putImageData(im,0,0);
       let now={};try{now=tr.getSettings?.()||{}}catch(q){}
-      await DBG.put({id:Date.now()*1000+n,t:Date.now(),kind:'light',ev:e,frames:N,times:4,box:[x0,y0,w,h],vw:L.vw,vh:L.vh,cal:set,caps:camCaps(cp),set:camCaps(now),darts:L.darts.map(d=>({x:d.x,y:d.y})),...phoneNow(),before:one,after:await png()});n++}
-    recEv('light test',{levels:ev});await DBG.trim();dbgCount();
+      await DBG.put({id:Date.now()*1000+n,t:Date.now(),kind:'light',ev:e,frames:N,times:4,box:[x0,y0,w,h],vw:L.vw,vh:L.vh,cal:set,caps:camCaps(cp),set:camCaps(now),darts:L.darts.map(d=>({x:d.x,y:d.y})),...phoneNow(),gid:gameId(),before:one,after:await png()});n++}
+    recEv('light test',{levels:ev});await DBG.trim();
   }catch(e){}
   finally{
     if(ok)try{await put(was)}catch(e){}
-    if(here()){await wait(ok?900:0);if(here()){L.testing=false;L.pframe=null;L.praw=null;L.set=null;L.still=0;L.lostN=0;liveUI();toast(n?'Light test saved with your test data. Send it from Settings':'The light test didn’t work on this phone');liveTick()}}
+    if(here()){await wait(ok?900:0);if(here()){L.testing=false;L.pframe=null;L.praw=null;L.set=null;L.still=0;L.lostN=0;liveUI();toast(n?'Light test saved with this game’s test data':'The light test didn’t work on this phone');liveTick()}}
   }
 }
 const camCaps=c=>{const o={};for(const k of['exposureMode','exposureCompensation','exposureTime','iso','brightness','contrast','torch','frameRate','whiteBalanceMode','focusMode','zoom'])if(c&&c[k]!=null)o[k]=c[k];return o};
-async function dbgFiles(){
-  const all=await DBG.all();if(!all||!all.length){toast('No test data yet');render();return null}
+async function dbgFiles(ids){
+  const all=(await DBG.all()||[]).filter(x=>!ids||ids.includes(x.id));if(!all.length)return null;
   const b64=b=>b?new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)}):null;
-  const t=new Date(),stamp=`${t.getFullYear()}${String(t.getMonth()+1).padStart(2,'0')}${String(t.getDate()).padStart(2,'0')}-${String(t.getHours()).padStart(2,'0')}${String(t.getMinutes()).padStart(2,'0')}`;
+  const stamp=stampOf(all[0].t||Date.now());
   const sets=[[]];let size=0;for(const s of all){const j=JSON.stringify({...s,before:await b64(s.before),after:await b64(s.after)});if(size&&size+j.length>MAXDATA){sets.push([]);size=0}sets[sets.length-1].push(j);size+=j.length+1}
   const ph=phoneLabel(all.map(s=>s.phone?s:{phone:s.helper?'second':null})),base=`oche-testdata-${stamp}${PHTAG[ph.phone]}`;
   const n=sets.length,files=sets.map((q,i)=>({l:`Test data part ${i+1} of ${n}`,n:`${base}${n>1?`-part${i+1}of${n}`:''}.json`,
     b:new Blob([JSON.stringify({app:'oche',kind:'camera-test-data',version:1,oche:VERSION,ua:navigator.userAgent,...ph,part:i+1,parts:n}).slice(0,-1),',"items":[',q.join(','),']}'],{type:'application/json'})}));
   return{stamp,files,ph,base};
 }
-async function exportDbg(){
-  if(window.top!==window){toast('Open Oche from its web link to export test data');render();return}
-  const q=await dbgFiles();if(!q)return;
-  if(q.files.length>1)askSave('test data',q.files);else saveBlob(q.files[0].b,q.files[0].n);
-}
-/* ---------- send to the developer ----------
-   Testers with an invite link (…/Oche/#invite=CODE) can send a recording or test data without saving files first. It goes in
-   pieces to a small relay (relay/worker.js) that keeps them in a private place and can't show them to anyone. The address is
-   fixed here, never taken from the link, so a link can't send someone's video anywhere else. */
+/* ---------- test data, game by game ----------
+   Testers with an invite link (…/Oche/#invite=CODE) are filmed whenever the live camera is open, and asked once each game ends
+   or is cancelled whether to upload its test data: the video, its log and the pictures of each dart. Yes sends it in pieces to a small
+   relay (relay/worker.js) that keeps it in a private place and can't show it to anyone; no deletes it. The relay's address is
+   fixed here, never taken from the link, so a link can't send someone's video anywhere else.
+   Nothing is deleted until all of it has arrived. Rows are marked as they arrive: up 'keep' stays as a copy, up 'del' goes. */
 const RELAY='https://oche-relay.macaulybrown96-9a9.workers.dev',PIECE=9*1048576;
 let SEND=null;
 const invited=()=>!!(RELAY&&S.cfg.inv&&window.top===window);
@@ -3613,29 +3623,73 @@ function relay(path,body,onUp,job){return new Promise((res,rej)=>{const x=new XM
 const b64of=b=>new Promise((res,rej)=>{const f=new FileReader();f.onload=()=>res(f.result.slice(f.result.indexOf(',')+1));f.onerror=()=>rej('read');f.readAsDataURL(b)});
 /* the name git gives these bytes: if the relay answers with the same one, the piece arrived whole */
 async function gitSha(b){const h=new TextEncoder().encode(`blob ${b.size}\0`),u=new Uint8Array(h.length+b.size);u.set(h);u.set(new Uint8Array(await b.arrayBuffer()),h.length);return[...new Uint8Array(await crypto.subtle.digest('SHA-1',u))].map(v=>v.toString(16).padStart(2,'0')).join('')}
-async function askSend(kind,prev){
-  let files,stamp,ph;
-  if(kind==='camera'){const q=await recFiles(prev,true);if(!q)return;stamp=q.stamp;ph=q.ph;files=[{n:q.names[0],b:q.video[0]},{n:q.ln,b:q.lg}]}
-  else{const q=await dbgFiles();if(!q)return;stamp=q.stamp;ph=q.ph;files=q.files;if(files.length>4){const b=files.map(f=>f.b);files=[{n:`${q.base}.json`,b:new Blob(['[',...b.flatMap((x,i)=>i?[',',x]:[x]),']'],{type:'application/json'})}]}}
-  SEND={kind,stamp,files,ph,total:files.reduce((t,f)=>t+f.b.size,0),sent:0,st:'ask',code:S.cfg.inv};S.toast='';S.modal={t:'send'};render();
+/* everything on this phone, by game: {key, t, recs:[recording ids], dbg:[test data ids], size, up}. Data from before games were
+   numbered goes by recording, with the pictures taken during it */
+let UPS=[];
+async function upsList(){
+  const rec=await recAll(),dbg=await DBG.all()||[],logs=new Map(rec.filter(r=>r.kind==='log').map(r=>[r.sid,r])),M=new Map(),sids=new Map();
+  const at=(key,t,up)=>{const k=key+'|'+(up||'');if(!M.has(k))M.set(k,{key,t,recs:[],dbg:[],size:0,up:up||'',old:typeof key==='string'});return M.get(k)};
+  for(const r of rec)if(r.kind==='chunk')sids.set(r.sid,(sids.get(r.sid)||0)+r.blob.size);
+  for(const[sid,n]of[...sids].sort((a,b)=>a[0]-b[0])){if(REC.mr&&sid===REC.sid)continue;const l=logs.get(sid),u=at(l&&l.gid||'r'+sid,sid,l&&l.up);u.recs.push(sid);u.size+=n}
+  const olds=[...sids.keys()].filter(x=>!(logs.get(x)||{}).gid).sort((a,b)=>b-a);
+  for(const d of dbg){const t=d.t||0,o=d.gid?null:olds.find(x=>x<=t),u=at(d.gid||(o?'r'+o:'old'),t,d.up);u.dbg.push(d.id);u.size+=(d.before?d.before.size:0)+(d.after?d.after.size:0)}
+  return[...M.values()].sort((a,b)=>b.t-a.t);
 }
+async function upsCount(){UPS=await upsList();if(S&&!S.modal&&(S.scr==='end'||S.scr==='setup'&&S.tab==='settings'))render()}
+const upGet=(key,up='')=>UPS.find(u=>String(u.key)===String(key)&&u.up===up);
+/* games over and done with but not answered for */
+const upWait=()=>UPS.filter(u=>!u.up&&!(S.g&&!S.g.done&&S.g.t0===u.key));
+const upDrop=async u=>{
+  const gone=(st,f)=>DB.tx('readwrite',s=>{const q=s.openCursor();q.addEventListener('success',()=>{const c=q.result;if(c){if(f(c.value))c.delete();c.continue()}});return q},st);
+  if(u.recs.length)await gone('rec',r=>u.recs.includes(r.sid));if(u.dbg.length)await gone('dbg',r=>u.dbg.includes(r.id));
+};
+const upMark=async(P,up)=>{
+  for(const sid of P.recs||[]){const l=await DB.tx('readonly',s=>s.get(sid+'-log'),'rec')||{id:sid+'-log',sid,kind:'log',ev:[],type:''};await DB.tx('readwrite',s=>s.put({...l,up}),'rec')}
+  for(const id of P.dbg||[]){const o=await DBG.get(id);if(o)await DBG.put({...o,up})}
+};
+/* the question after a game. Skipped if they've already moved on to something else: it then waits on the Play screen */
+async function upAsk(gid){
+  if(!invited()||!gid)return;await Promise.race([Promise.all([REC.done,DBG.busy]),new Promise(r=>setTimeout(r,5000))]);UPS=await upsList();
+  if(!upGet(gid)||S.modal||LV||S.scr==='game'){render();return}
+  S.toast='';S.modal={t:'up',key:gid,st:'ask'};render();
+}
+async function upGo(){
+  const m=S.modal,u=upGet(m.key);if(!u)return;m.st='prep';render();const parts=[];
+  try{
+    for(const sid of u.recs){const q=await recFiles(sid,true);parts.push({kind:'camera',stamp:q.stamp,ph:q.ph,recs:[sid],files:[{n:q.names[0],b:q.video[0]},{n:q.ln,b:q.lg}]})}
+    if(u.dbg.length){const q=await dbgFiles(u.dbg);let files=q.files;if(files.length>4){const b=files.map(f=>f.b);files=[{n:`${q.base}.json`,b:new Blob(['[',...b.flatMap((x,i)=>i?[',',x]:[x]),']'],{type:'application/json'})}]}
+      parts.push({kind:'testdata',stamp:q.stamp,ph:q.ph,dbg:u.dbg,files})}
+  }catch(e){if(S.modal===m){m.st='fail';m.err=SENDERR.read;render()}return}
+  if(S.modal!==m)return;
+  SEND={key:u.key,game:u.old?null:u.key,parts,total:parts.flatMap(p=>p.files).reduce((t,f)=>t+f.b.size,0),sent:0,st:'',code:S.cfg.inv};sendGo();
+}
+/* no signal, or the storage is down: the same files, saved to the phone. Long videos come in parts */
+async function upSave(u){
+  const L=[];for(const sid of u.recs){const q=await recFiles(sid);L.push({l:'Video log',b:q.lg,n:q.ln},...q.video.map((b,i)=>({l:q.n>1?`Video part ${i+1} of ${q.n}`:'Video',b,n:q.names[i]})))}
+  if(u.dbg.length)L.push(...(await dbgFiles(u.dbg)).files.map((f,i,a)=>({...f,l:a.length>1?f.l:'Test data'})));askSave('test data',L);
+}
+const upWhen=u=>u.t?new Date(u.t).toLocaleString(S.cfg.words==='us'?'en-US':'en-GB',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'Earlier';
 const SENDERR={invite:'Your invite has stopped working. Ask for a new link.',net:'The connection dropped.',wait:'The storage is busy. Try again in a few minutes.',token:'The storage isn’t set up properly. Tell the developer.',setup:'The storage isn’t set up properly. Tell the developer.',read:'Your phone couldn’t read the file.'};
 function sendBar(k){const e=document.getElementById('sendp');if(e&&SEND){const v=Math.min(SEND.total,SEND.sent+k);e.value=v/SEND.total;document.getElementById('sendt').textContent=`${mbTxt(v)} of ${mbTxt(SEND.total)}`}}
 async function sendGo(){
-  const J=SEND;if(!J||J.st==='go')return;J.st='go';J.err='';render();
+  const J=SEND,m=S.modal;if(!J||J.st==='go')return;J.st=m.st='go';render();
   let wl=null;const lock=async()=>{try{wl=await navigator.wakeLock.request('screen')}catch(e){}},vis=()=>{if(!document.hidden)lock()};lock();document.addEventListener('visibilitychange',vis);
   const again=async f=>{for(let i=0;;i++)try{if(SEND!==J)throw'stop';return await f()}catch(e){if(SEND!==J)throw'stop';if(!['net','wait','github'].includes(e)||i>=4)throw e;sendBar(0);await new Promise(r=>setTimeout(r,(e==='wait'?15e3:2e3)*2**i))}};
+  const up=S.cfg.upKeep?'keep':'del';
   try{
     /* pieces already there are skipped, so Try again carries on where it stopped */
-    for(const f of J.files){f.p=f.p||[];
+    for(const P of J.parts){if(P.done)continue;for(const f of P.files){f.p=f.p||[];
       for(let i=f.p.length,at;(at=i*PIECE)<f.b.size;i++){const b=f.b.slice(at,at+PIECE),sha=await gitSha(b),body=JSON.stringify({content:await b64of(b),encoding:'base64'});
         await again(async()=>{const r=await relay('/piece',body,k=>sendBar(k*b.size),J);if(r.sha!==sha)throw'net'});f.p.push(sha);J.sent+=b.size;sendBar(0)}}
-    await again(()=>relay('/finish',JSON.stringify({who:S.cfg.invNm,kind:J.kind,stamp:J.stamp,phone:J.ph.phone,pairs:J.ph.pairs,files:J.files.map(f=>({name:f.n,size:f.b.size,pieces:f.p}))}),null,J));
-    J.st='done';
-  }catch(e){if(SEND===J){J.st='fail';J.err=SENDERR[e]||'Something went wrong.'}}
+      await again(()=>relay('/finish',JSON.stringify({who:S.cfg.invNm,kind:P.kind,stamp:P.stamp,game:J.game,phone:P.ph.phone,pairs:P.ph.pairs,files:P.files.map(f=>({name:f.n,size:f.b.size,pieces:f.p}))}),null,J));P.done=true}
+    /* all of it has arrived: only now may anything go from this phone */
+    for(const P of J.parts)await upMark(P,up);if(up==='del')await upPurge();
+    m.st='done';m.kept=up==='keep';
+  }catch(e){if(SEND===J){J.st=m.st='fail';m.err=SENDERR[e]||'Something went wrong.'}}
   document.removeEventListener('visibilitychange',vis);try{wl&&wl.release()}catch(e){}
-  if(SEND===J)render();
+  if(SEND===J){if(m.st==='done')SEND=null;UPS=await upsList();render()}
 }
+async function upPurge(){for(const u of await upsList())if(u.up==='del')await upDrop(u)}
 /* the link is put together from the code saved when this phone joined: the page itself is public and mustn't hold it */
 async function shareInvite(){
   if(!invited())return;const url=location.origin+location.pathname+'#invite='+S.cfg.inv;
@@ -3731,7 +3785,7 @@ const A={
   qh:v=>{const[n,m]=v.split('|').map(Number);dart(n,m)},
   undo:()=>undo(),
   cancelg:()=>{S.modal={t:'cancelg'}},
-  cancelOk:()=>{const pr=S.g&&S.g.type==='practice';S.modal=null;if(LV)liveClose();S.g=null;S.undo=[];lastCam=null;S.scr='setup';S.tab=pr?'practice':'play';if(LK&&LK.role==='host')linkSend({t:'state',g:null});toast(pr?'Practice cancelled':'Match cancelled')},
+  cancelOk:()=>{const pr=S.g&&S.g.type==='practice',gid=S.g&&S.g.t0;S.modal=null;if(LV)liveClose();S.g=null;S.undo=[];lastCam=null;S.scr='setup';S.tab=pr?'practice':'play';if(LK&&LK.role==='host')linkSend({t:'state',g:null});toast(pr?'Practice cancelled':'Match cancelled');upAsk(gid)},
   landscape:()=>{goLandscape()},
   portrait:()=>{goPortrait()},
   k:v=>{if(S.inp.length<3)S.inp=(S.inp+v).replace(/^0+(?=\d)/,'')},
@@ -3745,7 +3799,7 @@ const A={
   mb:v=>S.modal.b=+v,
   coOk:()=>{const m=S.modal;S.modal=null;commitCo(m)},
   dbl:v=>{const m=S.modal;S.modal=null;commit(m.v,m.bust,+v)},
-  mx:()=>{if(S.modal&&S.modal.t==='bull'){S.modal=null;S.scr='setup';return}if(S.modal&&S.modal.t==='files')SAVES=[];if(S.modal&&S.modal.t==='send')sendStop();S.modal=null},
+  mx:()=>{if(S.modal&&S.modal.t==='bull'){S.modal=null;S.scr='setup';return}if(S.modal&&S.modal.t==='files')SAVES=[];if(S.modal&&S.modal.t==='up'&&SEND){sendStop();toast('Stopped. It’s still on this phone')}S.modal=null},
   clr:()=>S.modal={t:'clr'},
   clrOk:()=>{H=[];store(HK,H);S.modal=null},
   photo:()=>camShoot(),
@@ -3756,23 +3810,25 @@ const A={
   forgetcal:()=>{S.cal=null},
   accReset:()=>{S.acc=[]},
   exportShots:()=>{exportShots()},
-  dbg:v=>{S.cfg.dbg=v==='true';dbgCount()},
-  rec:v=>{S.cfg.rec=v==='true';if(!S.cfg.rec)recStop();recCount()},
-  exportRec:()=>{exportRec()},exportRecPrev:()=>{exportRec(true)},
+  rec:v=>{S.cfg.rec=S.cfg.dbg=v==='true'},upKeep:CFG('upKeep',bool),
   getVersion:()=>{persist();location.reload()},
-  clrRec:()=>{recDrop(-1).then(()=>{toast('Recording deleted');recCount()})},
-  exportDbg:()=>{exportDbg()},
-  sendRec:()=>{askSend('camera')},sendRecPrev:()=>{askSend('camera',true)},sendDbg:()=>{askSend('testdata')},sendGo:()=>{sendGo()},
-  invOk:()=>{const m=S.modal,n=m.nm.trim();if(!n){toast('Type a name first');return}S.cfg.inv=m.code;S.cfg.invNm=n;S.modal=null;S.scr=S.g?S.scr:'setup';toast('You’re in. Send buttons are in Settings, under Camera')},
+  upOpen:v=>{const u=upGet(v);if(u)S.modal={t:'up',key:u.key,st:'ask'}},
+  upGo:()=>{upGo()},upRetry:()=>{if(SEND)sendGo();else{S.modal.st='ask';upGo()}},
+  upNo:()=>{S.modal.st='sure'},
+  upBack:()=>{if(S.modal.list)S.modal=null;else S.modal.st='ask'},
+  upBin:(v,b)=>{const u=upGet(v,b.dataset.up);if(u)S.modal={t:'up',key:u.key,up:u.up,st:'sure',list:true}},
+  upDel:()=>{const u=upGet(S.modal.key,S.modal.up||'');S.modal=null;if(u)upDrop(u).then(upsCount).then(()=>{toast('Test data deleted');render()})},
+  upSave:(v,b)=>{sendStop();const u=upGet(v,b.dataset.up||'');S.modal=null;if(u)upSave(u).catch(()=>{toast(SENDERR.read);render()})},
+  upList:()=>{const w=upWait();if(w.length===1){S.modal={t:'up',key:w[0].key,st:'ask'};return}S.tab='settings';setTimeout(()=>document.getElementById('uplist')?.scrollIntoView({block:'center'}),60)},
+  invOk:()=>{const m=S.modal,n=m.nm.trim();if(!n){toast('Type a name first');return}S.cfg.inv=m.code;S.cfg.invNm=n;S.cfg.rec=S.cfg.dbg=true;S.modal=null;S.scr=S.g?S.scr:'setup';toast('You’re in. Play with the live camera, and Oche asks after each game')},
   invShare:()=>{shareInvite()},
-  invOff:()=>{S.cfg.inv='';toast('Sending is off')},
+  invOff:()=>{S.cfg.inv='';S.cfg.rec=S.cfg.dbg=false;recStop();toast('Testing is off')},
   saveFile:v=>{const f=SAVES[+v];if(f){saveBlob(f.b,f.n);f.done=true;render()}},
-  clrDbg:()=>{DBG.clear().then(dbgCount)},
   join:()=>{S.modal={t:'join',code:'',mode:'stats'}},
   jm:v=>{S.modal.mode=v},
   hostlink:()=>{S.modal={t:'hostlink'};if(!LK)linkHost()},
   unlink:()=>{linkStop();S.modal=null},
-  leave:()=>{linkStop();JG=null;S.scr='setup';S.tab='play'},
+  leave:()=>{const gid=JG&&JG.t0;linkStop();JG=null;S.scr='setup';S.tab='play';upAsk(gid)},
   joincam:()=>{if(!LK)return;LK.pm='cam';linkSend({t:'hello',mode:'cam'});liveOpen(true)},
   jk:v=>{if(S.modal.code.length<6)S.modal.code+=v},
   jdel:()=>{S.modal.code=S.modal.code.slice(0,-1)},
@@ -3781,7 +3837,7 @@ const A={
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-a]');if(!b||b.disabled||!app.contains(b)&&!topb.contains(b))return;
   const f=A[b.dataset.a];if(!f)return;
-  f(b.dataset.v);render();
+  f(b.dataset.v,b);render();
 });
 document.addEventListener('input',e=>{if(e.target.hasAttribute('data-nm')){if(S.modal)S.modal.nm=e.target.value;return}const i=e.target.dataset.i;if(i!=null&&S.scr==='setup'){S.cfg.names[+i]=e.target.value;persist()}});
 document.addEventListener('change',e=>{
@@ -3888,20 +3944,21 @@ const INFO=()=>{
   clrcam:{n:'Clear photos',d:'Deletes all the saved board photos from this device. Oche asks you to confirm first.'},
   exportShots:{n:'Export photos',d:'Saves the board photos as one file, so you can send it to the developer.'},
   forgetcal:{n:'Forget board position',d:'Clears where the camera thinks your board is. Use it if you’ve moved the board or the phone and scores are wrong. You line it up again next time.'},
-  dbg:{n:'Collect test data',d:'For helping to improve the camera. You don’t need it for playing.',v:onoff('Saves before and after pictures of each dart, and any corrections you make. It uses some storage.','Nothing is collected.')},
-  sendRec:{n:'Send recording',d:'Sends the latest video and its log straight to Oche’s developer, with no files to save. You see where it goes and confirm first.'},
-  sendRecPrev:{n:'Send the one before',d:'Sends the recording made before the latest one.'},
-  sendDbg:{n:'Send test data',d:'Sends the collected pictures and corrections straight to Oche’s developer. You see where they go and confirm first.'},
-  invShare:{n:'Share invite link',d:'Sends the invite link to someone you choose, so they can send recordings from their phone too. Only share it with people who are testing Oche. They can’t see your videos.'},
-  invOff:{n:'Turn sending off',d:'Forgets your invite on this device and hides the Send buttons. What you already sent stays with the developer. Open the invite link again to turn it back on.'},
-  exportDbg:{n:'Export test data',d:'Saves the collected pictures and corrections as a file to send to the developer. A lot of data comes as several smaller files.'},
-  clrDbg:{n:'Clear test data',d:'Deletes the collected test data from this device straight away.'},
-  rec:{n:'Record the camera',d:'For helping to improve the camera. You don’t need it for playing.',v:onoff('Films the board whenever the live camera is open. It uses about 10 MB a minute.','Nothing is filmed.')},
-  exportRec:{n:'Export recording',d:'Saves the latest video and its log as files to send to the developer. A long video comes in parts of about 6 minutes, so they’re small enough to upload.'},
-  saveFile:{n:'Save this file',d:'Saves this one file to your device. Save every file in the list, then send them all.'},
-  exportRecPrev:{n:'Export the one before',d:'Saves the recording made before the latest one.'},
+  rec:{n:'Record games for testing',d:'For helping to improve the camera. You don’t need it for playing.',v:onoff('Films the board whenever the live camera is open, and saves pictures of each dart and your corrections. After each game Oche asks if you want to upload it.','Nothing is filmed, and Oche doesn’t ask after games.')},
+  upKeep:{n:'After uploading',d:'What happens to a game’s video and test data on this phone once all of it has arrived. If an upload stops halfway, it always stays so you can try again.',v:onoff('A copy stays on this phone until you delete it. It takes up space.','It’s deleted from this phone, which frees up space.')},
+  upOpen:{n:'Upload test data',d:'Sends this game’s video and what the camera saw for each dart to Oche’s developer. You see where it goes and confirm first. Only upload it if every wrong score was corrected.'},
+  upSave:{n:'Save files',d:'Saves the video and test data to your device as files.'},
+  upGo:{n:'Upload test data',d:'Sends this game’s video and what the camera saw for each dart to Oche’s developer. Only do this if every wrong score was corrected.'},
+  upNo:{n:'No',d:'Doesn’t upload this game. Oche then asks if you’re sure, because its video and test data will be deleted.'},
+  upBack:{n:'Go back',d:'Nothing is deleted.'},
+  upDel:{n:'Yes, delete it',d:'Deletes this game’s video and test data from this device straight away. It can’t be undone.'},
+  upRetry:{n:'Try again',d:'Carries on with the upload from where it stopped.'},
+  upBin:{n:'Delete',d:'Deletes this game’s video and test data from this device. Oche asks you to confirm first.'},
+  upList:{n:'Test data to upload',d:'Shows the games with test data still on this phone, so you can upload or delete it.'},
+  invShare:{n:'Share invite link',d:'Sends the invite link to someone you choose, so they can upload test data from their phone too. Only share it with people who are testing Oche. They can’t see your videos.'},
+  invOff:{n:'Stop testing',d:'Forgets your invite on this device, stops filming and stops asking after games. What you already uploaded stays with the developer. Open the invite link again to turn it back on.'},
+  saveFile:{n:'Save this file',d:'Saves this one file to your device. Tap each file in the list to save it.'},
   getVersion:{n:'Update now',d:'Loads the newest version of Oche. Your settings, stats and saved recordings stay as they are.'},
-  clrRec:{n:'Delete recording',d:'Deletes the saved video from this device straight away and frees up space.'},
   accReset:{n:'Reset accuracy',d:'Sets the count of how many darts the camera got right back to zero. Your own stats aren’t touched.'},
   acc:{n:'Camera accuracy',d:'How many darts the live camera scored correctly, based on the corrections you make.'},
   /* getting about, and buttons used during and after a game */
@@ -4047,6 +4104,7 @@ function infoHead(h){
   const t=plain(h),I=INFO();
   if(t==='Players')L.unshift([I.players.n,I.players.d]);
   if(acc)L.unshift([I.acc.n,I.acc.d]);
+  if(t==='Testing Oche'&&!L.length)L.push([t,'For people invited to help make the camera better. After a game, they can upload its video and test data to Oche’s developer.']);
   return L.length===1?{t,d:L[0][1]}:L.length?{t,L}:null;
 }
 const HOLD={t:0,x:0,y:0,swallow:false,back:null};
@@ -4107,12 +4165,14 @@ const start=d=>{
   if(S.cfg&&S.cfg.dout!==undefined&&!S.cfg.out){S.cfg.out=S.cfg.dout?'double':'straight';delete S.cfg.dout}
   if(S.cfg&&S.cfg.atcBull!==undefined){if(!S.cfg.atcEnd&&!S.cfg.atcBull)S.cfg.atcEnd='20';delete S.cfg.atcBull}
   S.cfg={...df.cfg,...S.cfg};S.cfg.voice={...df.cfg.voice,...(S.cfg.voice||{})};S.cfg.pr=S.cfg.pr||{};S.cfg.pstart=S.cfg.pstart||[];
+  /* filming for testers is one switch, and only for people who joined */
+  S.cfg.rec=S.cfg.dbg=invited()&&!!(S.cfg.rec||S.cfg.dbg);
   S.prac=S.prac||{};S.tab=S.tab||'play';S.undo=S.undo||[];S.inp=S.inp||'';S.mod=S.mod||1;S.toast='';S.modal=null;
   if(S.g&&!S.g.type){S.g=null;S.undo=[]}
   if((S.scr==='end'||S.scr==='game')&&!S.g)S.scr='setup';
   if(S.scr==='hist'||S.scr==='sess'||S.scr==='join')S.scr='setup';
   if(S.g){setRO({fat:S.g.fat,fav:S.cfg.fav});if(S.g.vn==null)S.g.vn=1}
-  uiScale();render();countShots();dbgCount();recCount();checkVersion();readInvite();
+  uiScale();render();countShots();checkVersion();readInvite();upPurge().then(upsCount);
 };
 hot?.ready?hot.ready(start):start(hot?.data??{});
 /* the trained tip finder's numbers (see tnLoad): made by oche-dev/tipnet, from Oche's own recordings only */

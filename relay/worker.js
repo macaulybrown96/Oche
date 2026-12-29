@@ -3,7 +3,7 @@
    nothing here can list, read, change or delete a recording. The one file it rewrites is the log of who sent what (log.js).
 
    POST /piece   body {"content":"<base64>","encoding":"base64"}  -> {"sha"}   passed straight on, never held in memory
-   POST /finish  body {who, kind, stamp, phone, pairs, files:[{name,size,pieces:[sha]}]}     -> {"branch"}
+   POST /finish  body {who, kind, stamp, game, phone, pairs, files:[{name,size,pieces:[sha]}]}     -> {"branch"}
    GET  /hello   -> {"ok":true} when the invite code is right
 
    Every upload gets a branch of its own with no history, so deleting the branch really frees the space. */
@@ -63,18 +63,19 @@ export default {
 
       if (req.method === 'POST' && path === '/finish') {
         if (+req.headers.get('Content-Length') > 1e5) return say({ error: 'size' }, 413);
-        const { who, kind, stamp, phone, pairs, files } = await req.json();
+        const { who, kind, stamp, game, phone, pairs, files } = await req.json();
         const ok = ['camera', 'testdata'].includes(kind) && /^\d{8}-\d{4}$/.test(stamp) && Array.isArray(files) && files.length > 0 && files.length <= 4
           && files.every(f => NAME.test(f.name) && Array.isArray(f.pieces) && f.pieces.length > 0 && f.pieces.every(p => SHA.test(p)))
           && files.reduce((t, f) => t + f.pieces.length, 0) <= MAXPIECES;
         if (!ok) return say({ error: 'bad' }, 400);
         const person = String(who || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'someone';
-        /* which phone filmed it, and the link codes it shared with the other one: the same code means the same game */
+        /* game: when it started, the same number on everything from one game, both phones included.
+           phone: which one filmed it, and the link codes it shared with the other one: the same code means the same game */
         const from = ['single', 'first', 'second', 'mixed'].includes(phone) ? phone : 'unknown';
         const link = (Array.isArray(pairs) ? pairs : []).map(String).filter(c => /^\d{6}$/.test(c)).slice(0, 20);
         const list = files.map(f => ({ name: f.name, size: +f.size || 0, pieces: f.pieces.map((sha, i) => ({ path: `${f.name}.${String(i).padStart(3, '0')}`, sha })) }));
         const tree = list.flatMap(f => f.pieces.map(p => ({ path: p.path, mode: '100644', type: 'blob', sha: p.sha })));
-        const manifest = { app: 'oche', kind, who: person, phone: from, pairs: link, stamp, sent: new Date().toISOString(), files: list.map(f => ({ name: f.name, size: f.size, pieces: f.pieces.map(p => p.path) })) };
+        const manifest = { app: 'oche', kind, who: person, phone: from, pairs: link, game: Number.isSafeInteger(game) ? game : null, stamp, sent: new Date().toISOString(), files: list.map(f => ({ name: f.name, size: f.size, pieces: f.pieces.map(p => p.path) })) };
         tree.push({ path: 'manifest.json', mode: '100644', type: 'blob', content: JSON.stringify(manifest, null, 1) });
         const t = await gh('trees', JSON.stringify({ tree })); if (!t.ok) return failed(t);
         const c = await gh('commits', JSON.stringify({ message: `${kind} ${stamp} from ${person}`, tree: (await t.json()).sha, parents: [] })); if (!c.ok) return failed(c);
