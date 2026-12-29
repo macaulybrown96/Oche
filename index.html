@@ -239,7 +239,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='29 Dec 2026, 12:21 AM';
+const VERSION='29 Dec 2026, 12:28 AM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -300,7 +300,7 @@ let S,H=load(HK)||[],tt=0;
 const defaults=()=>({scr:'setup',tab:'play',cfg:{
   names:['Player 1','Player 2'],type:'x01',start:501,legs:3,sets:1,fmt:'first',inMode:'straight',out:'double',fat:false,
   mode:'total',askDbl:true,hints:true,fav:'',first:'bull',rot:'alt',teams:false,hcap:false,pstart:[],
-  cvar:'standard',crounds:0,atcBull:true,atcFast:false,shR:7,kLives:3,kHits:1,kSelf:true,hRound:'down',cuR:8,
+  cvar:'standard',crounds:0,atcEnd:'both',atcFast:false,shR:7,kLives:3,kHits:1,kSelf:true,hRound:'down',cuR:8,
   words:'uk',board:'steel',savePhotos:false,
   voice:{on:false,gameon:true,scores:true,max:true,require:true,gameshot:true,calls:true,rate:1},
   pr:{}},g:null,undo:[],inp:'',mod:1,modal:null,toast:'',prac:{}});
@@ -349,7 +349,7 @@ function newGame(){
   S.g={type:c.type,start:c.start,legs:c.legs,sets:c.sets,fmt:c.fmt,
     legsN:best?Math.ceil(c.legs/2):c.legs,setsN:c.sets>1?(best?Math.ceil(c.sets/2):c.sets):1,
     inMode:c.inMode,out:c.out,fat:c.fat,mode:G.total?c.mode:'dart',askDbl:c.askDbl,hints:c.hints,rot:c.rot,
-    cvar:c.cvar,crounds:c.crounds,atcBull:c.atcBull,atcFast:c.atcFast,shR:c.shR,kLives:c.kLives,kHits:c.kHits,kSelf:c.kSelf,hRound:c.hRound,cuR:c.cuR,
+    cvar:c.cvar,crounds:c.crounds,atcEnd:c.atcEnd,atcFast:c.atcFast,shR:c.shR,kLives:c.kLives,kHits:c.kHits,kSelf:c.kSelf,hRound:c.hRound,cuR:c.cuR,
     leg:1,set:1,legInSet:1,first:0,ls:0,cur:0,round:1,visit:[],vd:[],vn:1,done:false,win:null,hid:null,draw:false,t0:Date.now(),
     p:sides.map((q,i)=>({...q,start:c.hcap&&!q.m&&c.pstart[i]?c.pstart[i]:c.start,L:0,St:0,lv:0,ld:0,last:null,s:blankStats()}))};
   S.undo=[];S.inp='';S.mod=1;S.modal=null;
@@ -406,7 +406,7 @@ function legWon(g,pi){
   callTurn(g);
 }
 /* a win that may surprise: the outer ring is part of the bull in Around the Clock */
-const winWhy=g=>g.type==='atc'&&g.visit[g.visit.length-1]==='25'?'25 counts as the bull':'';
+const winWhy=g=>g.type==='atc'&&ATC.end(g)==='any'&&g.visit[g.visit.length-1]==='25'?'25 counts as the bull':'';
 function endMatch(g,pi){
   g.done=true;g.win=pi;g.hid=Date.now();g.why=winWhy(g);
   say(g.type==='practice'?'Well done':'Game shot, and the match','gameshot');
@@ -550,12 +550,15 @@ const ATC={
   title:g=>'Around the Clock'+(g.atcFast?' (fast)':''),
   key:q=>q.s.d+' darts',
   leg(g){g.p.forEach(q=>q.t=1)},
-  last:g=>g.atcBull?21:20,
-  tl:(g,t)=>t>ATC.last(g)?'Done':t===21?'Bull':String(t),
+  /* how it finishes: '20', 'any' (25 or bull), 'inner' (bull only) or 'both' (25, then bull). A match from an older version has atcBull. */
+  end:g=>g.atcEnd||(g.atcBull?'any':'20'),
+  last:g=>({20:20,both:22})[ATC.end(g)]||21,
+  tl:(g,t)=>t>ATC.last(g)?'Done':t<21?String(t):ATC.end(g)==='both'&&t===21?'25':'Bull',
+  hit:(g,t,n)=>{const e=ATC.end(g);return t<21?n===t:e==='any'?n===25||n===50:n===(e==='both'&&t===21?25:50)},
   dart(g,n,m){
     const p=g.p[g.cur];g.visit.push(lab(n,m));g.vd.push([n,m]);p.s.d++;p.s.dr++;p.ld++;
-    const hit=p.t<=20?n===p.t:(n===25||n===50);
-    if(hit){p.s.coH++;let t=p.t+(g.atcFast&&p.t<=20?m:1);if(t>20&&g.atcBull&&p.t<=20)t=21;p.t=t;
+    const hit=ATC.hit(g,p.t,n);
+    if(hit){p.s.coH++;let t=p.t+(g.atcFast&&p.t<=20?m:1);if(t>21&&p.t<=20)t=21;p.t=t;
       if(p.t>ATC.last(g)){legWon(g,g.cur);return}}
     if(g.visit.length===3)turnEnd(g);
   },
@@ -835,7 +838,7 @@ function vPlay(){
   }else if(t==='cricket'){
     o+=sec('Cricket type',seg('cvar',c.cvar,[['standard','Standard'],['cut','Cut-Throat'],['noscore','No-Score'],['tactics','Tactics 10–20']])+`<p class="note">${({standard:'Close 15–20 and bull; extra hits score until your opponent closes them.',cut:'Extra hits give points to opponents who haven’t closed – lowest score wins.',noscore:'First to close everything wins, no points.',tactics:'Cricket on 10–20 and bull.'})[c.cvar]}</p>`);
     o+=sec('Round limit',seg('crounds',c.crounds,[[0,'None'],[15,'15'],[20,'20']]));
-  }else if(t==='atc')o+=sec('Options',seg('atcBull',c.atcBull,[[true,'Finish on bull'],[false,'Stop at 20']])+seg('atcFast',c.atcFast,[[false,'Normal'],[true,'Fast (double skips 2, treble 3)']]));
+  }else if(t==='atc')o+=sec('Finish',seg('atcEnd',c.atcEnd,[['both','25, then bull'],['inner','Bull only']])+'<div style="height:6px"></div>'+seg('atcEnd',c.atcEnd,[['any','25 or bull'],['20','Stop at 20']]))+sec('Speed',seg('atcFast',c.atcFast,[[false,'Normal'],[true,'Fast (double skips 2, treble 3)']]));
   else if(t==='shanghai')o+=sec('Rounds',seg('shR',c.shR,[[7,'7 (1–7)'],[20,'20 (1–20)']])+`<p class="note">Score only on the round’s number. Single, double and treble of it in one visit is a Shanghai – instant win.</p>`);
   else if(t==='killer')o+=sec('Options',seg('kLives',c.kLives,[[3,'3 lives'],[5,'5 lives']])+seg('kHits',c.kHits,[[1,'1 hit to become killer'],[3,'3 hits']])+seg('kSelf',c.kSelf,[[true,'Own double costs a life'],[false,'Own double safe']])+`<p class="note">Everyone gets a random number. Hit your own double to become a killer, then hit opponents’ doubles to take their lives.</p>`);
   else if(t==='halve'||t==='bermuda')o+=sec('Targets',`<p class="note">${HV_LISTS[t].map(tgtName).join(' → ')}</p><p class="note">Miss a target with all three darts and your score is halved.</p>`+seg('hRound',c.hRound,[['down','Round halves down'],['up','Round up']]));
@@ -3700,7 +3703,7 @@ const A={
   teams:()=>S.cfg.teams=!S.cfg.teams,
   hcap:()=>S.cfg.hcap=!S.cfg.hcap,
   start:CFG('start',num),inMode:CFG('inMode'),out:CFG('out'),fat:CFG('fat',bool),mode:CFG('mode'),
-  cvar:CFG('cvar'),crounds:CFG('crounds',num),atcBull:CFG('atcBull',bool),atcFast:CFG('atcFast',bool),shR:CFG('shR',num),
+  cvar:CFG('cvar'),crounds:CFG('crounds',num),atcEnd:CFG('atcEnd'),atcFast:CFG('atcFast',bool),shR:CFG('shR',num),
   kLives:CFG('kLives',num),kHits:CFG('kHits',num),kSelf:CFG('kSelf',bool),hRound:CFG('hRound'),cuR:CFG('cuR',num),
   fmt:v=>{S.cfg.fmt=v;if(v==='best'){if(S.cfg.legs%2===0)S.cfg.legs++;if(S.cfg.sets>1&&S.cfg.sets%2===0)S.cfg.sets++}},
   legs:v=>{const s=S.cfg.fmt==='best'?2:1;S.cfg.legs=Math.min(21,Math.max(1,S.cfg.legs+ +v*s))},
@@ -3830,7 +3833,7 @@ const INFO=()=>{
   mode:{n:'Scoring',d:'How you type scores in. The live camera works with both.',v:{total:`Add up your three darts yourself and type in one total for the ${vis}. Quickest if you’re happy adding up.`,dart:'Tap where each dart landed and Oche adds it up for you. This also gives more detailed stats.'}},
   cvar:{n:'Cricket type',d:'Which version of Cricket to play. In all of them you hit each number three times to close it.',v:{standard:'Extra hits on a number you’ve closed score points for you, until everyone else has closed it. Close everything and have the most points to win.',cut:'Extra hits give points to players who haven’t closed that number, and points are bad. Lowest score wins.',noscore:'No points at all. The first to close every number wins.',tactics:'The same as Standard, with more numbers to close: 10 to 20 and the bull. Takes longer.'}},
   crounds:{n:'Round limit',d:'Stops a leg going on too long. When the limit is reached, whoever is ahead on points wins it. If points are level, it’s whoever has more hits on the numbers.',v:{0:'No limit. Play until someone wins.',15:'The leg ends after everyone has had 15 turns.',20:'The leg ends after everyone has had 20 turns.'}},
-  atcBull:{n:'Where it ends',d:'What the last target is.',v:{true:'After 20 you also have to hit the bull to win. The ring around it (25) counts too.',false:'Hit 20 and you’ve won.'}},
+  atcEnd:{n:'Finish',d:'What you have to hit after 20 to win. The bull is the small circle in the centre of the board, and 25 is the ring around it.',v:{both:'After 20, hit the 25, then the bull. A common way to finish in the UK.',inner:'After 20, hit the bull. The 25 doesn’t count.',any:'After 20, hit either the 25 or the bull.',20:'Hit 20 and you’ve won.'}},
   atcFast:{n:'Speed',d:'How far one good dart moves you along.',v:{false:'Every hit moves you on by one number.',true:`A hit in the double ring (thin outer ring) moves you on 2 numbers, and in the ${tr} ring (thin middle ring) 3 numbers. A quicker game.`}},
   shR:{n:'Rounds',d:'How many numbers you play. Each round is one number, starting at 1.',v:{7:'Play numbers 1 to 7. The usual short game.',20:'Play every number from 1 to 20. A long game.'}},
   kLives:{n:'Lives',d:'How many lives each player starts with. Lose them all and you’re out.',v:{3:'The usual number.',5:'A longer game.'}},
@@ -4012,7 +4015,7 @@ function infoStat(e){
   const id=PRL.find(k=>t===DR[k].name||t===DR[k].name+' scores');return id?{t,d:DINFO()[id].d}:null;
 }
 /* the scoreboard: the rules of the game being played, and the options it was started with */
-const GOPT={x01:['inMode','out','fat'],cricket:['cvar','crounds'],atc:['atcBull','atcFast'],shanghai:['shR'],killer:['kLives','kHits','kSelf'],halve:['hRound'],bermuda:['hRound'],countup:['cuR','fat'],gotcha:[]};
+const GOPT={x01:['inMode','out','fat'],cricket:['cvar','crounds'],atc:['atcEnd','atcFast'],shanghai:['shR'],killer:['kLives','kHits','kSelf'],halve:['hRound'],bermuda:['hRound'],countup:['cuR','fat'],gotcha:[]};
 function infoGame(g){
   if(!g)return null;
   if(g.type==='practice'){const D=DINFO()[g.drill];if(!D)return null;
@@ -4102,6 +4105,7 @@ const start=d=>{
   S=(d&&d.cfg)?d:(load(KEY)||defaults());
   const df=defaults();
   if(S.cfg&&S.cfg.dout!==undefined&&!S.cfg.out){S.cfg.out=S.cfg.dout?'double':'straight';delete S.cfg.dout}
+  if(S.cfg&&S.cfg.atcBull!==undefined){if(!S.cfg.atcEnd&&!S.cfg.atcBull)S.cfg.atcEnd='20';delete S.cfg.atcBull}
   S.cfg={...df.cfg,...S.cfg};S.cfg.voice={...df.cfg.voice,...(S.cfg.voice||{})};S.cfg.pr=S.cfg.pr||{};S.cfg.pstart=S.cfg.pstart||[];
   S.prac=S.prac||{};S.tab=S.tab||'play';S.undo=S.undo||[];S.inp=S.inp||'';S.mod=S.mod||1;S.toast='';S.modal=null;
   if(S.g&&!S.g.type){S.g=null;S.undo=[]}
