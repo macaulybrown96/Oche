@@ -244,7 +244,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='29 Dec 2026, 2:42 PM';
+const VERSION='29 Dec 2026, 3:00 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -3748,13 +3748,13 @@ async function dbgFiles(ids){
    relay (relay/worker.js) that keeps it in a private place and can't show it to anyone; no deletes it. The relay's address is
    fixed here, never taken from the link, so a link can't send someone's video anywhere else.
    Nothing is deleted until all of it has arrived. Rows are marked as they arrive: up 'keep' stays as a copy, up 'del' goes. */
-const RELAY='https://oche-relay.macaulybrown96-9a9.workers.dev',PIECE=9*1048576;
+const RELAY='https://oche-relay.macaulybrown96-9a9.workers.dev',PIECE=4*1048576;
 let SEND=null;
 const invited=()=>!!(RELAY&&S.cfg.inv&&window.top===window);
 function readInvite(){const m=location.hash.match(/^#invite=([\w-]{6,64})$/);if(!m||!RELAY)return;history.replaceState(null,'',location.pathname+location.search);S.modal={t:'invite',code:m[1],nm:S.cfg.invNm||''};render()}
 addEventListener('hashchange',readInvite);
-function relay(path,body,onUp,job){return new Promise((res,rej)=>{const x=new XMLHttpRequest();if(job)job.x=x;
-  x.open(body?'POST':'GET',RELAY+path);x.setRequestHeader('X-Invite',job?job.code:S.cfg.inv);if(body)x.setRequestHeader('Content-Type','application/json');x.timeout=6e5;
+function relay(path,body,onUp,job){return new Promise((res,rej)=>{const x=new XMLHttpRequest();if(job)(job.x=job.x||new Set).add(x);x.onloadend=()=>{if(job)job.x.delete(x)};
+  x.open(body?'POST':'GET',RELAY+path);x.setRequestHeader('X-Invite',job?job.code:S.cfg.inv);if(body)x.setRequestHeader('Content-Type',typeof body==='string'?'application/json':'application/octet-stream');x.timeout=6e5;
   if(onUp)x.upload.onprogress=e=>onUp(e.loaded/e.total);
   x.onload=()=>{let o={};try{o=JSON.parse(x.responseText)}catch(e){}if(x.status===200)res(o);else rej(o.error||'net')};
   x.onerror=x.ontimeout=()=>rej('net');x.onabort=()=>rej('stop');x.send(body||null)})}
@@ -3799,7 +3799,7 @@ async function upGo(){
       parts.push({kind:'testdata',stamp:q.stamp,ph:q.ph,dbg:u.dbg,files})}
   }catch(e){if(S.modal===m){m.st='fail';m.err=SENDERR.read;render()}return}
   if(S.modal!==m)return;
-  SEND={key:u.key,game:u.old?null:u.key,parts,total:parts.flatMap(p=>p.files).reduce((t,f)=>t+f.b.size,0),sent:0,st:'',code:S.cfg.inv};sendGo();
+  SEND={key:u.key,game:u.old?null:u.key,parts,total:parts.flatMap(p=>p.files).reduce((t,f)=>t+f.b.size,0),sent:0,fly:new Map,st:'',code:S.cfg.inv};sendGo();
 }
 /* no signal, or the storage is down: the same files, saved to the phone. Long videos come in parts */
 async function upSave(u){
@@ -3808,17 +3808,28 @@ async function upSave(u){
 }
 const upWhen=u=>u.t?new Date(u.t).toLocaleString(S.cfg.words==='us'?'en-US':'en-GB',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'Earlier';
 const SENDERR={invite:'Your invite has stopped working. Ask for a new link.',net:'The connection dropped.',wait:'The storage is busy. Try again in a few minutes.',token:'The storage isn’t set up properly. Tell the developer.',setup:'The storage isn’t set up properly. Tell the developer.',read:'Your phone couldn’t read the file.'};
-function sendBar(k){const e=document.getElementById('sendp');if(e&&SEND){const v=Math.min(SEND.total,SEND.sent+k);e.value=v/SEND.total;document.getElementById('sendt').textContent=`${mbTxt(v)} of ${mbTxt(SEND.total)}`}}
+function sendBar(){const e=document.getElementById('sendp');if(e&&SEND){const v=Math.min(SEND.total,SEND.sent+[...SEND.fly.values()].reduce((a,b)=>a+b,0));e.value=v/SEND.total;document.getElementById('sendt').textContent=`${mbTxt(v)} of ${mbTxt(SEND.total)}`}}
 async function sendGo(){
   const J=SEND,m=S.modal;if(!J||J.st==='go')return;J.st=m.st='go';render();
   let wl=null;const lock=async()=>{try{wl=await navigator.wakeLock.request('screen')}catch(e){}},vis=()=>{if(!document.hidden)lock()};lock();document.addEventListener('visibilitychange',vis);
-  const again=async f=>{for(let i=0;;i++)try{if(SEND!==J)throw'stop';return await f()}catch(e){if(SEND!==J)throw'stop';if(!['net','wait','github'].includes(e)||i>=4)throw e;sendBar(0);await new Promise(r=>setTimeout(r,(e==='wait'?15e3:2e3)*2**i))}};
+  const again=async f=>{for(let i=0;;i++)try{if(SEND!==J)throw'stop';return await f()}catch(e){if(SEND!==J)throw'stop';if(!['net','wait','github'].includes(e)||i>=4)throw e;await new Promise(r=>setTimeout(r,(e==='wait'?15e3:2e3)*2**i))}};
   const up=S.cfg.upKeep?'keep':'del';
   try{
-    /* pieces already there are skipped, so Try again carries on where it stopped */
-    for(const P of J.parts){if(P.done)continue;for(const f of P.files){f.p=f.p||[];
-      for(let i=f.p.length,at;(at=i*PIECE)<f.b.size;i++){const b=f.b.slice(at,at+PIECE),sha=await gitSha(b),body=JSON.stringify({content:await b64of(b),encoding:'base64'});
-        await again(async()=>{const r=await relay('/piece',body,k=>sendBar(k*b.size),J);if(r.sha!==sha)throw'net'});f.p.push(sha);J.sent+=b.size;sendBar(0)}}
+    /* Three pieces on the way at once, so the line stays busy while GitHub stores each one (1 to 2 seconds). Pieces go as plain bytes; if
+       that fails, as text, which is a third bigger. Pieces already there are skipped, so Try again carries on where it stopped.
+       GitHub allows 80 a minute, hence the pause between starts. */
+    const todo=[];for(const P of J.parts)if(!P.done)for(const f of P.files){f.p=f.p||[];for(let i=0;i*PIECE<f.b.size;i++)if(!f.p[i])todo.push([f,i])}
+    let next=0,bad=null;
+    const line=async()=>{while(todo.length&&!bad){
+      const[f,i]=todo.shift(),b=f.b.slice(i*PIECE,(i+1)*PIECE),k={},w=next-Date.now();next=Math.max(next,Date.now())+760;if(w>0)await new Promise(r=>setTimeout(r,w));if(bad)return;
+      const on=v=>{J.fly.set(k,v*b.size);sendBar()};
+      try{const sha=await gitSha(b);let n=0;
+        await again(async()=>{const text=J.text||n++%2;on(0);let r;
+          try{r=await relay(text?'/piece':'/raw',text?JSON.stringify({content:await b64of(b),encoding:'base64'}):b,on,J)}catch(e){throw e==='bad'||e==='size'?(J.text=true,'net'):e}
+          if(r.sha!==sha)throw'net'});
+        f.p[i]=sha;J.sent+=b.size}catch(e){bad=bad||e}finally{J.fly.delete(k);sendBar()}}};
+    await Promise.all([line(),line(),line()]);if(bad)throw bad;
+    for(const P of J.parts)if(!P.done){
       await again(()=>relay('/finish',JSON.stringify({who:S.cfg.invNm,kind:P.kind,stamp:P.stamp,game:J.game,phone:P.ph.phone,pairs:P.ph.pairs,files:P.files.map(f=>({name:f.n,size:f.b.size,pieces:f.p}))}),null,J));P.done=true}
     /* all of it has arrived: only now may anything go from this phone */
     for(const P of J.parts)await upMark(P,up);if(up==='del')await upPurge();
@@ -3834,7 +3845,7 @@ async function shareInvite(){
   if(navigator.share)try{await navigator.share({title:'Oche',text:'Help test Oche, the darts scorer. Open this link on the phone you’ll film with:',url});return}catch(e){if(e.name==='AbortError')return}
   try{await navigator.clipboard.writeText(url);toast('Invite link copied')}catch(e){S.modal={t:'invlink',url}}render();
 }
-function sendStop(){const J=SEND;SEND=null;if(J&&J.x)try{J.x.abort()}catch(e){}}
+function sendStop(){const J=SEND;SEND=null;if(J&&J.x)for(const x of[...J.x])try{x.abort()}catch(e){}}
 const SENDTO='It goes to private storage on GitHub, by way of Cloudflare. Only Oche’s developer and Claude, the AI that helps build Oche, can watch it.';
 async function exportShots(){
   if(window.top!==window){toast('Open Oche from its web link to export photos');render();return}
