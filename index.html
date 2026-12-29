@@ -244,7 +244,7 @@ details{margin:8px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
 const app=document.getElementById('app'),topb=document.getElementById('topb'),sub=document.getElementById('sub');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* change this with every release: it is shown in Settings, saved in recordings, and tells an open page that a newer one is out */
-const VERSION='29 Dec 2026, 3:00 PM';
+const VERSION='29 Dec 2026, 4:41 PM';
 const KEY='oche.v1',HK='oche.hist.v1';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -1704,7 +1704,11 @@ function freeze(){
 const camPic=()=>FRZ||LV.video; /* the frame of this look, or the live video outside one */
 function grab(){return grabFrom(camPic())}
 function grabFrom(im){
-  const{cx,pw,ph}=LV;cx.drawImage(im,0,0,pw,ph);
+  const{cx,pw,ph}=LV;
+  /* on a shaky stand (carpet, a loose clamp) every wire and hair of the board flickers in the small picture and hides new darts.
+     Shrinking in two steps averages that away; only used when needed, as it also softens thin barrels a little */
+  if(LV.soft){const c=LV.cv2||(LV.cv2=document.createElement('canvas'));if(c.width!==pw*2||c.height!==ph*2){c.width=pw*2;c.height=ph*2;LV.cx2=c.getContext('2d',{willReadFrequently:true})}LV.cx2.drawImage(im,0,0,pw*2,ph*2);cx.drawImage(c,0,0,pw,ph)}
+  else cx.drawImage(im,0,0,pw,ph);
   const d=toneD(cx.getImageData(0,0,pw,ph).data),g=new Uint8Array(pw*ph);
   for(let i=0,j=0;i<g.length;i++,j+=4)g[i]=(d[j]*3+d[j+1]*6+d[j+2])/10;
   return g;
@@ -1715,6 +1719,20 @@ const thr=()=>Math.max(T_PIX,Math.min(60,Math.round((LV.nz||0)*2.5)));
 function motion(a,b){const m=LV.mask,sh=meanShift(a,b),T=thr(),sl=LV.slack;let c=0;for(let i=0;i<a.length;i++)if(m[i]&&Math.abs(a[i]-b[i]-sh)>T+(sl?sl[i]:0))c++;return c}
 /* camera noise: how much a still picture flickers (98th percentile of frame-to-frame change) */
 function noiseEst(a,b){const m=LV.mask,sh=meanShift(a,b),h=new Uint32Array(256);let n=0;for(let i=0;i<a.length;i+=5)if(m[i]){h[Math.min(255,Math.abs(a[i]-b[i]-sh)|0)]++;n++}let k=0,c=0;for(;k<256;k++){c+=h[k];if(c>=n*.98)break}LV.nz=LV.nz==null?k:LV.nz*.85+k*.15}
+/* the picture flickers a lot: go over to the averaged one, between two visits with nothing new on the board or once the visit is over, so that every
+   picture that gets compared is of the same kind */
+const SHAKY=15;
+function goSoft(g,raw){
+  if(!LV.ref||LV.hole||LV.cand||LV.mcand||LV.handN>=1)return false;
+  if(LV.state==='pull'){
+    /* the darts are still in, or were pulled out without it being noticed because of the shaking: carry the pictures that are kept
+       over to the averaged kind, by what averaging changes in this very frame */
+    LV.soft=true;const s=grab(),cv=a=>{if(!a||a.length!==s.length)return a;const o=new Uint8Array(a.length);for(let i=0;i<o.length;i++)o[i]=Math.max(0,Math.min(255,a[i]+s[i]-raw[i]));return o};
+    LV.ref=cv(LV.ref);LV.clean=cv(LV.clean);LV.cleanW=null;for(const b of[LV.clean0,LV.bare0])if(b){b.g=cv(b.g);b.w=null}for(const d of LV.darts)if(d.pre)d.pre=cv(d.pre);
+    LV.rough=LV.praw=LV.pframe=null;LV.nz=null;recEv('shaky',{});return true}
+  if(LV.state!=='watch'||LV.darts.length||handJust()||changed(g,LV.ref,LV.dmask).length>=LV.area*.0012)return false;
+  LV.soft=true;LV.ref=LV.raw=grab();LV.rough=null;LV.hiPrev=grabHi();LV.off=null;LV.clean=LV.clean0=LV.bare0=LV.cleanW=LV.praw=null;LV.nz=null;recEv('shaky',{});return true;
+}
 function changed(g,ref,mask=LV.mask){
   const{pw,ph}=LV,sh=meanShift(g,ref),b=new Uint8Array(pw*ph),T=thr();
   const sl=LV.slack;for(let i=0;i<b.length;i++)if(mask[i]&&Math.abs(g[i]-ref[i]-sh)>T+(sl?sl[i]:0))b[i]=1;let big=0;
@@ -1771,12 +1789,25 @@ function camPose(Hb,pw,ph){
 const STEEP=50;
 function boardSlant(c=LV.cam){if(!c)return 0;const l=Math.hypot(...c.t);return Math.acos(Math.min(1,Math.abs(c.r3[0]*c.t[0]+c.r3[1]*c.t[1]+c.r3[2]*c.t[2])/l))*180/Math.PI}
 /* direction in the small picture from a dart's tip towards its flight, for a dart going in at (px,py) */
-function dartDir(px,py){
+function dartDir(px,py,ln=LV.lean||0){
   const c=LV.cam;if(!c||!LV.Hp)return null;const[bx,by]=ap(LV.Hp,[px,py]);
   const pr=Z=>{const P=[0,1,2].map(k=>bx*c.r1[k]+by*c.r2[k]+Z*c.s*c.r3[k]+c.t[k]);return P[2]>1e-6?[c.f*P[0]/P[2]+c.cx,c.f*P[1]/P[2]+c.cy]:null};
   const p0=pr(0),p1=pr(40);if(!p0||!p1)return null;
-  const dx=p1[0]-p0[0],dy=p1[1]-p0[1],L=Math.hypot(dx,dy);
-  return L>1.5?[dx/L,dy/L,L]:null; // phone straight in front: darts point at the lens, no useful direction
+  const dx=p1[0]-p0[0],dy=p1[1]-p0[1],L=Math.hypot(dx,dy);if(!(L>1.5))return null; // phone straight in front: darts point at the lens, no useful direction
+  if(ln){const P=[0,1,2].map(k=>bx*c.r1[k]+(by-40*ln)*c.r2[k]+40*c.s*c.r3[k]+c.t[k]);if(P[2]>1e-6){const x=c.f*P[0]/P[2]+c.cx-p0[0],y=c.f*P[1]/P[2]+c.cy-p0[1],l=Math.hypot(x,y);if(l>1.5)return[x/l,y/l,L]}}
+  return[dx/L,dy/L,L];
+}
+/* ---------- how steeply this player's darts sit ----------
+   Most darts go in nearly level, but some players' darts stand 10 to 15 degrees tail up, every time. In the picture that turns them well
+   away from where a dart is expected to lie, and real darts get turned down for it. So the tilt of darts whose point was clearly
+   found is kept, and once several agree the darts are expected to sit like that. */
+function learnLean(t,fe){
+  const k=LV.pw/LV.vw,x=t[0]*k,y=t[1]*k,dx=fe[0]-x,dy=fe[1]-y;if(Math.hypot(dx,dy)<20)return;
+  const ob=Math.atan2(dy,dx);let be=9,bl=0;
+  for(let e=-20;e<=40;e++){const u=dartDir(x,y,Math.tan(e*Math.PI/180)||1e-9);if(!u)return;let d=Math.abs(Math.atan2(u[1],u[0])-ob);d=Math.min(d,2*Math.PI-d);if(d<be){be=d;bl=e}}
+  if(be>.05)return;
+  const a=LV.leans||(LV.leans=[]);a.push(bl);if(a.length>15)a.shift();
+  const m=a.length>=4?med(a):0;LV.lean=Math.abs(m)>=9?Math.tan(m*Math.PI/180):0;
 }
 /* the dart among the changed pixels: pieces joined along the dart's direction (gaps of up to ~16 px along it, 4 px across) */
 function dartShape(pts){
@@ -2039,6 +2070,7 @@ function liveTick(){
       else{
         LV.still++;
         if(LV.still>=2&&LV.still%4===0)noiseEst(g,LV.pframe);
+        if(!LV.soft&&LV.still>=2&&LV.still%4===0){LV.shk=LV.nz>SHAKY?(LV.shk||0)+1:Math.max(0,(LV.shk||0)-2);if(LV.shk>=12&&goSoft(g,raw))g=LV.ref.slice()} /* for some 6 seconds, not just somebody walking past */
         /* the first look was pieced together: swap it for a whole picture when one happens to come along */
         if(LV.rough&&LV.still>=4){if(LV.rough!==LV.ref)LV.rough=null;else if(!LV.cand&&!LV.mcand&&changed(g,LV.ref,LV.dmask).length<LV.area*.0012){LV.ref=g.slice();LV.rough=LV.hole=null;LV.hiPrev=grabHi()}}
         if(LV.still===3){if(LV.burst){LV.lastBurst={dur:Date.now()-LV.burst.t0-390,max:LV.burst.max};LV.burst=null}liveStable(g)}
@@ -2293,7 +2325,7 @@ function liveStable(g,again){
     if(sh){t=sh.tip;q=sh.q;dp=sh.sel;why=sh.why}
     else{const pm=changed(g,LV.ref);dp=pm;t=tipOf(pm);q=LV.lastQ;why=pm.big<pm.length*.45?'scattered':(q<.18&&pm.length>A*.004)?'not dart-shaped':''}
     const[bx,by]=ap(LV.Hf,t),off=Math.hypot(bx,by)>R.do+4;
-    if(off&&!why&&LV.state==='watch'&&!LV.helper&&!S.g.done&&!(LV.tPull&&Date.now()-LV.tPull<4000)){LV.mcand={set:new Set(dp),n:dp.length,ref:LV.ref,board:true,pts:dp,t,q,refImg:LV.refImg};liveUI();return}
+    if(off&&!why&&LV.state==='watch'&&!LV.helper&&!S.g.done&&!(LV.tPull&&Date.now()-LV.tPull<(sh&&sh.ok&&LV.handN<1?2000:4000))){LV.mcand={set:new Set(dp),n:dp.length,ref:LV.ref,board:true,pts:dp,t,q,refImg:LV.refImg};liveUI();return}
     if(why==='scattered'&&LV.state==='watch'&&!LV.helper&&!S.g.done&&!handJust()&&!(LV.tPull&&Date.now()-LV.tPull<4000)&&pts.length>=A*.004&&outside(pts)){LV.mcand={set:new Set(pts),n:pts.length,ref:LV.ref,board:true,pts,t:null,q:0,refImg:LV.refImg};liveUI();return}
     if(why||off){LV.rej=(LV.rej||0)+1;
       dbgSave('rejected',why||'off board',{pts,t,q,refImg:LV.refImg},grabFull());
@@ -2537,7 +2569,7 @@ function pickTip(c,now){
     r=tnTip(now,was,[g.fe[0]*k,g.fe[1]*k],g.u,Math.max(g.u[2],mm*15)*k,/* phone nearly straight in front: darts look very short, but don't zoom in so far that the point falls outside */o(now),o(was),LOOKS);
   if(!r)return;const t=[r.t[0]/kv,r.t[1]/kv];
   if(r.conf<TNMIN||r.apart>TNAPART||Math.hypot(...ap(LV.Hf,t))>R.do+20)return;
-  c.t0=c.t;c.t=t;c.how='trained';c.sure=r.conf;
+  c.t0=c.t;c.t=t;c.how='trained';c.sure=r.conf;if(r.conf>=.5&&g.fe)learnLean(t,g.fe);
 }
 /* ---------- the wire next to the point ----------
    The lines fitted over the whole board can be a millimetre or two out in one place, which matters when a point is right beside a wire.
